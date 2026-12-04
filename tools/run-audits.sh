@@ -30,7 +30,12 @@ run reaudit-daemon env REAUDIT_WORK="$work/reaudit-daemon" REAUDIT_RESULTS="$wor
 fourth=$!
 run reaudit-030-rust env REAUDIT_WORK="$work/reaudit-030-rust" "$work/repo/audit/reaudit-0.3.0/run_rust_reaudit030.sh" &
 fifth=$!
-wait "$first" "$second" "$third" "$fourth" "$fifth"
-for name in original-rust original-daemon reaudit-rust reaudit-daemon reaudit-030-rust; do
+if [[ -x $work/repo/audit/acceptance-0.3.1/run_rust_accept031.sh ]]; then
+    run accept-031-rust env ACCEPT_WORK="$work/accept-031-rust" "$work/repo/audit/acceptance-0.3.1/run_rust_accept031.sh" &
+    sixth=$!
+fi
+wait "$first" "$second" "$third" "$fourth" "$fifth" ${sixth:+"$sixth"}
+for name in original-rust original-daemon reaudit-rust reaudit-daemon reaudit-030-rust accept-031-rust; do
+    [[ -f $work/$name.exit ]] || continue
     printf '%s exit %s (%s/%s.log)\n' "$name" "$(<"$work/$name.exit")" "$work" "$name"
 done

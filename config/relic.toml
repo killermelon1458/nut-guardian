@@ -1,4 +1,4 @@
-# Initial qualification policy. This profile performs no live protective writes.
+# Relic example. DNS availability is prioritized. Qualify notifications and audible alarms before enabling their live modes.
 server = "127.0.0.1:3493"
 ups = "ups"
 host = "relic"
@@ -7,6 +7,21 @@ timeout_ms = 400
 retries = 1
 hook_workers = 1
 mode = "dry_run"
+
+# Recover naturally when the UPS restores output. This is an external outcome,
+# not a Guardian command. Abrupt power loss at battery exhaustion is accepted.
+host_recovery = "external"
+
+[capabilities]
+host_shutdown = "disabled"
+ups_output = "disabled"
+pushover = "disabled"
+email = "disabled"
+beeper = "disabled"
+
+[lifecycle_notifications]
+startup = ["push_startup", "email_startup"]
+previous_commitment = ["push_startup", "email_startup"]
 
 [shutdown]
 arm = false
@@ -60,6 +75,8 @@ charge_under_50 = { kind = "numeric", metric = "battery.charge", op = "lt", valu
 charge_low_on_battery = { kind = "all", of = ["battery", "charge_under_50"] }
 maintenance = { kind = "flag", flag = "RB" }
 overload = { kind = "flag", flag = "OVER" }
+battery_warning = { kind = "numeric", metric = "battery.charge", op = "lt", value = 50 }
+battery_warning_on_battery = { kind = "all", of = ["battery", "battery_warning"] }
 critical_alarm = { kind = "any", of = ["low_flag", "maintenance", "overload"] }
 routine_alarm = { kind = "all", of = ["outage_notice", "no_critical_alarm"] }
 no_critical_alarm = { kind = "not", of = "critical_alarm" }
@@ -86,41 +103,16 @@ when = "low_on_battery"
 recover_when = "online"
 priority = 100
 severity = "critical"
-actions = ["emergency"]
+actions = ["push_low_battery", "email_low_battery"]
 
 [[rules]]
-id = "charge_below_50"
-when = "charge_low_on_battery"
+id = "battery_warning"
+when = "battery_warning_on_battery"
 recover_when = "online"
 samples = 2
 priority = 90
 severity = "critical"
-actions = ["graceful"]
-
-[[rules]]
-id = "comms_lost_on_battery"
-when = "offline_on_battery"
-recover_when = "healthy"
-priority = 85
-severity = "critical"
-actions = ["graceful"]
-
-[[rules]]
-id = "sustained_outage"
-when = "outage_shutdown"
-recover_when = "online"
-priority = 80
-severity = "critical"
-actions = ["graceful"]
-
-[[rules]]
-id = "prepare_on_battery"
-when = "outage_prep"
-recover_when = "online"
-recovery_samples = 2
-priority = 70
-severity = "warning"
-actions = ["prepare"]
+actions = ["push_battery_warning", "email_battery_warning"]
 
 [[rules]]
 id = "utility_lost"
@@ -129,8 +121,8 @@ recover_when = "online"
 recovery_samples = 2
 priority = 60
 severity = "warning"
-actions = ["loss_message"]
-recovery_actions = ["restored_message"]
+actions = ["loss_message", "push_loss", "email_loss"]
+recovery_actions = ["restored_message", "push_restored", "email_restored"]
 
 [[rules]]
 id = "confirm_online"
@@ -154,7 +146,9 @@ when = "communication_for_60"
 recover_when = "healthy"
 priority = 40
 severity = "critical"
-actions = ["comms_failed"]
+actions = ["comms_failed", "push_communications", "email_communications"]
+recovery_samples = 2
+recovery_actions = ["push_communications_restored", "email_communications_restored"]
 
 [[rules]]
 id = "replace_battery"
@@ -185,3 +179,90 @@ when = "critical_alarm"
 priority = 1000
 severity = "critical"
 actions = ["enable_critical"]
+
+# Private example locations. Install and validate the adapter and
+# provide reviewed credentials before enabling either delivery channel.
+
+[actions.push_startup]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "Guardian monitoring started on {host}: {snapshot}"
+
+[actions.email_startup]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "Guardian monitoring started on {host}: {snapshot}"
+
+[actions.push_low_battery]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "UPS reports OB LB; household DNS may stop when battery output ends on {host}: {snapshot}"
+
+[actions.email_low_battery]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "UPS reports OB LB; household DNS may stop when battery output ends on {host}: {snapshot}"
+
+[actions.push_battery_warning]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "On battery, charge is below 50% on {host}: {snapshot}"
+
+[actions.email_battery_warning]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "On battery, charge is below 50% on {host}: {snapshot}"
+
+[actions.push_loss]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "Utility power lost on {host}: {snapshot}"
+
+[actions.email_loss]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "Utility power lost on {host}: {snapshot}"
+
+[actions.push_restored]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "Utility power restored on {host}: {snapshot}"
+
+[actions.email_restored]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "Utility power restored on {host}: {snapshot}"
+
+[actions.push_communications]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "UPS telemetry unavailable for 60 seconds on {host}: {snapshot}"
+
+[actions.email_communications]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "UPS telemetry unavailable for 60 seconds on {host}: {snapshot}"
+
+[actions.push_communications_restored]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
+template = "UPS telemetry recovered on {host}: {snapshot}"
+
+[actions.email_communications_restored]
+kind = "notify"
+retries = 0
+command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
+template = "UPS telemetry recovered on {host}: {snapshot}"

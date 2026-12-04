@@ -196,6 +196,12 @@ impl Health {
         changes
     }
 
+    pub fn is_available(&self, name: &str) -> bool {
+        self.entries
+            .get(name)
+            .is_some_and(|status| status.available)
+    }
+
     pub fn host_unavailable(&self) -> bool {
         let host = &self.entries["host_shutdown"];
         host.requested == Execution::Live && !host.available

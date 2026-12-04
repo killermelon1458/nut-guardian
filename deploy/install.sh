@@ -36,6 +36,12 @@ case "$mode" in
     *) echo "Unsupported deployment mode: $mode" >&2; exit 2 ;;
 esac
 "$binary" --config "$profile" validate
+if [[ $scope == user ]]; then opposite=(systemctl --system); else opposite=(systemctl --user); fi
+opposite_state=$("${opposite[@]}" show nut-guardian.service -p ActiveState -p UnitFileState --value 2>/dev/null || true)
+if grep -Eq '^(active|activating|reloading|deactivating|enabled|enabled-runtime)$' <<< "$opposite_state"; then
+    echo "The other Guardian scope is active or enabled. Use deploy/migrate.sh to change scope." >&2
+    exit 1
+fi
 if [[ $scope == user ]]; then
     service_dir="$HOME/.config/systemd/user"
     config_dir="$HOME/.config/nut-guardian"
@@ -51,7 +57,7 @@ if [[ $scope == user ]]; then
 else
     command -v sudo >/dev/null
     command -v useradd >/dev/null
-    sudo -v
+    if ! sudo -n true; then sudo -v; fi
     service_dir=/etc/systemd/system
     config_dir=/etc/nut-guardian
     binary_dir=/usr/local/libexec/nut-guardian
@@ -71,7 +77,7 @@ else
 fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-lockfile="${XDG_RUNTIME_DIR:-$HOME}/nut-guardian-installer-$scope.lock"
+lockfile="${XDG_RUNTIME_DIR:-$HOME}/nut-guardian-installer.lock"
 exec 9>"$lockfile"
 flock -n 9 || { echo "Another installer is running" >&2; exit 1; }
 

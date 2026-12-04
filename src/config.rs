@@ -269,7 +269,13 @@ pub struct Shutdown {
     pub escalation_series: u8,
     pub escalation_backoff_secs: u64,
     pub accepted_watch_secs: u64,
-    pub persistent_emergency_retry_secs: u64,
+    #[serde(alias = "persistent_emergency_retry_secs")]
+    pub ordinary_terminal_retry_secs: u64,
+    pub emergency_retry_secs: u64,
+    pub emergency_attempts: u8,
+    pub emergency_cooldown_secs: u64,
+    pub emergency_max_backoff_secs: u64,
+    pub retry_on_authorization_recovery: bool,
 }
 impl Default for Shutdown {
     fn default() -> Self {
@@ -286,7 +292,12 @@ impl Default for Shutdown {
             escalation_series: 3,
             escalation_backoff_secs: 30,
             accepted_watch_secs: 600,
-            persistent_emergency_retry_secs: 300,
+            ordinary_terminal_retry_secs: 300,
+            emergency_retry_secs: 2,
+            emergency_attempts: 5,
+            emergency_cooldown_secs: 10,
+            emergency_max_backoff_secs: 30,
+            retry_on_authorization_recovery: true,
         }
     }
 }
@@ -450,6 +461,40 @@ impl Default for ActionBudget {
     }
 }
 
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LifecycleNotifications {
+    pub startup: Vec<String>,
+    pub previous_commitment: Vec<String>,
+    pub preparation: Vec<String>,
+    pub commitment: Vec<String>,
+    pub utility_restored: Vec<String>,
+    pub protection_restored: Vec<String>,
+}
+
+impl LifecycleNotifications {
+    pub fn actions(&self, event: &str) -> &[String] {
+        match event {
+            "guardian_startup" => &self.startup,
+            "startup_after_commitment" => &self.previous_commitment,
+            "preparation_started" => &self.preparation,
+            "shutdown_committed" => &self.commitment,
+            "utility_restored" => &self.utility_restored,
+            "protection_restored" => &self.protection_restored,
+            _ => &[],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HostRecovery {
+    #[default]
+    Manual,
+    UpsManaged,
+    External,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -473,6 +518,10 @@ pub struct Config {
     pub shutdown: Shutdown,
     #[serde(default)]
     pub alarm: Alarm,
+    #[serde(default)]
+    pub lifecycle_notifications: LifecycleNotifications,
+    #[serde(default)]
+    pub host_recovery: HostRecovery,
     #[serde(default)]
     pub recovery: Recovery,
     #[serde(default)]
@@ -688,6 +737,11 @@ impl Config {
                 );
             }
         }
+        if self.host_recovery == HostRecovery::UpsManaged
+            && self.effective_profile().host_shutdown == Execution::Live
+        {
+            return Err("UPS-managed recovery is not available for an armed host profile".into());
+        }
         if self.mode == Mode::NutManaged && self.shutdown.arm {
             return Err("NUT-managed output control has no authorized broker".into());
         }
@@ -699,7 +753,12 @@ impl Config {
             || !(1..=4).contains(&self.shutdown.escalation_series)
             || !(10..=3600).contains(&self.shutdown.escalation_backoff_secs)
             || !(30..=3600).contains(&self.shutdown.accepted_watch_secs)
-            || !(300..=3600).contains(&self.shutdown.persistent_emergency_retry_secs)
+            || !(60..=3600).contains(&self.shutdown.ordinary_terminal_retry_secs)
+            || !(1..=10).contains(&self.shutdown.emergency_retry_secs)
+            || !(1..=10).contains(&self.shutdown.emergency_attempts)
+            || !(5..=60).contains(&self.shutdown.emergency_cooldown_secs)
+            || !(self.shutdown.emergency_cooldown_secs..=120)
+                .contains(&self.shutdown.emergency_max_backoff_secs)
             || !(1..=10).contains(&self.shutdown.attempts)
             || !(1..=60).contains(&self.shutdown.retry_secs)
             || !(100..=5000).contains(&self.shutdown.request_timeout_ms)
@@ -714,6 +773,24 @@ impl Config {
                 .any(|id| !matches!(self.actions.get(id), Some(Action::Notify { .. })))
         {
             return Err("invalid hook concurrency, shutdown retries, uncertainty policy or failure notification".into());
+        }
+        for event in [
+            "guardian_startup",
+            "startup_after_commitment",
+            "preparation_started",
+            "shutdown_committed",
+            "utility_restored",
+            "protection_restored",
+        ] {
+            let actions = self.lifecycle_notifications.actions(event);
+            if actions.len() > 8
+                || actions.iter().collect::<BTreeSet<_>>().len() != actions.len()
+                || actions
+                    .iter()
+                    .any(|id| !matches!(self.actions.get(id), Some(Action::Notify { .. })))
+            {
+                return Err(format!("invalid lifecycle action for {event}"));
+            }
         }
         if self.shutdown.max_deferral_secs > 120
             || self.shutdown.preparation_secs > self.shutdown.max_deferral_secs

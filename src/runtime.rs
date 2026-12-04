@@ -10,7 +10,7 @@ use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
 use nix::time::{clock_gettime, ClockId};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -223,6 +223,20 @@ pub fn run_with_warning(
         return Err("daemon must run unprivileged".into());
     }
     create_private(&paths.runtime).map_err(|e| format!("runtime directory: {e}"))?;
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixDatagram};
+    // Both service managers share this kernel namespace. The address is
+    // unique to the literal NUT endpoint and is released on process exit.
+    // FNV-1a produces a stable compact kernel name across installations.
+    let endpoint = format!("{}:{}", config.server, config.ups);
+    let endpoint_hash = endpoint.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    let instance_address =
+        SocketAddr::from_abstract_name(format!("nut-guardian:{endpoint_hash:016x}"))
+            .map_err(|e| format!("instance endpoint identity: {e}"))?;
+    let _endpoint = UnixDatagram::bind_addr(&instance_address)
+        .map_err(|e| format!("another Guardian may own this UPS endpoint: {e}"))?;
     let _running = lock(&paths.runtime.join("daemon.lock"))
         .map_err(|e| format!("another daemon or invalid runtime lock: {e}"))?;
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")
@@ -332,6 +346,7 @@ pub fn run_with_warning(
     let mut last_sample = None;
     let mut last_logged = None;
     let mut last_health = None;
+    let mut unavailable = BTreeSet::new();
     let mut external_fsd = false;
     let mut last_state_write_err = None;
     watchdog.send("READY=1");
@@ -519,6 +534,7 @@ pub fn run_with_warning(
         health.telemetry(current.power().is_some(), now.boot_ms);
         for (name, result) in health.changes(now.boot_ms) {
             if let Some(problem) = result {
+                unavailable.insert(name);
                 audit_records.push(json!({"event":"capability_unavailable","capability":name,"detail":problem,"severity":"critical"}));
                 engine.operational_alert(
                     &format!("{name}_unavailable"),
@@ -529,10 +545,49 @@ pub fn run_with_warning(
                 audit_records.push(
                     json!({"event":"capability_available","capability":name,"severity":"info"}),
                 );
-                if name == "host_shutdown" {
-                    engine.request_shutdown_retry("broker authorization restored", false);
+                if unavailable.remove(name) {
+                    engine.lifecycle_alert(
+                        "protection_restored",
+                        Some(name),
+                        now.boot_ms,
+                        &mut decision,
+                    );
+                    if name == "host_shutdown" {
+                        engine.request_shutdown_retry("broker authorization restored", false);
+                    }
                 }
             }
+        }
+        if !engine.state.startup_notified
+            && (current.power().is_some()
+                || now.boot_ms.saturating_sub(timestamp.boot_ms) >= 10_000)
+        {
+            engine.state.startup_notified = true;
+            engine.lifecycle_alert("guardian_startup", None, now.boot_ms, &mut decision);
+            if engine.state.startup_after_commitment {
+                engine.lifecycle_alert(
+                    "startup_after_commitment",
+                    None,
+                    now.boot_ms,
+                    &mut decision,
+                );
+            }
+        }
+        let lifecycle: Vec<_> = audit_records
+            .iter()
+            .chain(&decision.audit)
+            .filter_map(|record| {
+                let event = record["event"].as_str()?;
+                matches!(event, "preparation_started" | "shutdown_committed").then(|| {
+                    (
+                        event.to_owned(),
+                        record["rule"].as_str().unwrap_or("policy").to_owned(),
+                    )
+                })
+            })
+            .collect();
+        for (event, reason) in lifecycle {
+            engine.lifecycle_alert(&event, Some(&reason), now.boot_ms, &mut decision);
         }
         audit_records.append(&mut decision.audit);
         let fsd = current.flags().is_some_and(|flags| flags.contains("FSD"));
@@ -560,7 +615,11 @@ pub fn run_with_warning(
         let context = if decision.effects.is_empty() {
             Arc::new(Value::Null)
         } else {
-            Arc::new(effect_context(&config, &engine.state, &current, now))
+            let mut context = effect_context(&config, &engine.state, &current, now);
+            context["protection"] = health.json()["host_shutdown"].clone();
+            context["host_recovery"] = json!(config.host_recovery);
+            context["previous_boot_evidence"] = json!(engine.state.previous_boot);
+            Arc::new(context)
         };
         decision.effects.retain(|effect| {
             if matches!(effect.kind, EffectKind::Notify) {
@@ -635,8 +694,27 @@ pub fn run_with_warning(
             }
             true
         });
-        let jobs =
+        let mut jobs =
             pending_notifications(&config, &mut engine.state, now.boot_ms, &mut audit_records);
+        jobs.retain(|job| {
+            let provider = config.notification_channel(&job.effect.pick.action);
+            if health.is_available(provider.name()) {
+                return true;
+            }
+            if let Some(item) = engine.state.notifications.get_mut(&job.effect.id) {
+                item.in_flight = false;
+                if item.retry_after_ms == 0 {
+                    audit_records.push(notification_record(
+                        "notification_deferred",
+                        &job.effect.id,
+                        &job.effect.pick,
+                        "provider prerequisites unavailable",
+                    ));
+                }
+                item.retry_after_ms = now.boot_ms.saturating_add(5000);
+            }
+            false
+        });
         if !jobs.is_empty() {
             persist_checkpoint(
                 &mut engine.state,
@@ -739,6 +817,12 @@ pub fn run_with_warning(
     }
 }
 
+fn shutdown_notice(rule: &str) -> bool {
+    rule.starts_with("lifecycle:shutdown_committed:")
+        || rule.starts_with("shutdown_terminal_failure:")
+        || rule.starts_with("shutdown_progress_unconfirmed:")
+        || rule == "lifecycle:startup_after_commitment"
+}
 fn notification_record(event: &str, id: &str, pick: &crate::policy::Pick, detail: &str) -> Value {
     json!({"event":event,"action_id":id,"incident":pick.incident,"rule":pick.rule,
         "action":pick.action,"severity":pick.severity,"detail":detail})
@@ -778,15 +862,25 @@ fn queue_notification(
     }
     let provider = config.notification_channel(&pick.action);
     let critical = pick.severity == Severity::Critical;
+    let reserved = shutdown_notice(&pick.rule);
     let occupied = state
         .notifications
         .values()
         .filter(|item| {
             config.notification_channel(&item.pick.action) == provider
                 && (item.pick.severity == Severity::Critical) == critical
+                && shutdown_notice(&item.pick.rule) == reserved
         })
         .count();
-    if occupied >= if critical { 16 } else { 32 } {
+    if occupied
+        >= if reserved {
+            8
+        } else if critical {
+            16
+        } else {
+            32
+        }
+    {
         records.push(notification_record(
             "notification_rejected",
             &effect.id,
@@ -843,7 +937,12 @@ fn pending_notifications(
             });
         }
     }
-    jobs.sort_by_key(|job| job.effect.pick.severity != Severity::Critical);
+    jobs.sort_by_key(|job| {
+        (
+            !shutdown_notice(&job.effect.pick.rule),
+            job.effect.pick.severity != Severity::Critical,
+        )
+    });
     jobs
 }
 
@@ -949,7 +1048,7 @@ fn effect_context(config: &Config, state: &State, current: &Sample, now: Clock) 
 
 pub fn snapshot(config: &Config, state: &State, current: &Sample, now: Clock) -> Value {
     json!({"version":env!("CARGO_PKG_VERSION"),"host":config.host,"ups":config.ups,"mode":config.mode,
-        "boot_ms":now.boot_ms,"wall_ms":now.wall_ms,"sample":telemetry(config,current),
+        "boot_ms":now.boot_ms,"wall_ms":now.wall_ms,"shutdown_mode":config.shutdown_mode(),"sample":telemetry(config,current),
         "power":current.power(),"communication_healthy":current.power().is_some(),
         "phase":state.phase,"state":state,"recovery_countdowns":state.recovery_countdowns(config,now.boot_ms),
         "shutdown_countdown_ms":state.preparation.as_ref().and_then(|p|p.due_ms).map(|due|due.saturating_sub(now.boot_ms))})

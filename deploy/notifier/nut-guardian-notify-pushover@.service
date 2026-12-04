@@ -3,10 +3,11 @@ Description=NUT Guardian pushover delivery worker
 
 [Service]
 Type=exec
-# Set User and Group to the approved owner of the narrowly mounted source.
-User=obtuse
-Group=obtuse
-ExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/notify_socket.py pushover /run/nut-guardian-credentials/pushover
+DynamicUser=yes
+User=nut-guard-pushover
+SupplementaryGroups=
+LoadCredential=provider:/run/nut-guardian-delegation/pushover.json
+ExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/notify_socket.py pushover
 StandardInput=socket
 StandardOutput=null
 StandardError=null
@@ -19,7 +20,7 @@ UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
-ProtectHome=tmpfs
+ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectControlGroups=yes
@@ -27,4 +28,5 @@ ProtectKernelTunables=yes
 RestrictNamespaces=yes
 RestrictAddressFamilies=AF_INET AF_INET6
 InaccessiblePaths=-/run/user -/run/nut-guardian-broker -/run/systemd/private -/run/dbus/system_bus_socket
-BindReadOnlyPaths=/home/obtuse/.config/agent-notify/config.json:/run/nut-guardian-credentials/pushover
+IPAddressDeny=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=127.0.0.53/32 127.0.0.54/32

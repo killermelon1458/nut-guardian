@@ -34,11 +34,9 @@ def exchange(stream, channel, credential_path, adapter, allowed_uid):
     if not isinstance(payload, dict) or payload.get("version") != 1:
         return False
     argv = ["/usr/bin/python3", str(adapter), channel]
+    argv.extend(["--credential-bundle", str(credential_path)])
     if channel == "email":
-        argv.extend(["--shell-env", str(credential_path),
-                     "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"])
-    else:
-        argv.extend(["--credentials", str(credential_path)])
+        argv.extend(["--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"])
     # Armed system notifications do not use the observation-profile
     # simulated-decision action. Their normal templates remain unchanged.
     return subprocess.run(argv, input=data[1:], stdout=subprocess.DEVNULL,
@@ -48,12 +46,13 @@ def exchange(stream, channel, credential_path, adapter, allowed_uid):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("channel", choices=("pushover", "email"))
-    parser.add_argument("credentials", type=Path)
+    parser.add_argument("credentials", type=Path, nargs="?")
     parser.add_argument("--adapter", type=Path, default=Path(__file__).with_name("notify.py"))
     args = parser.parse_args()
     with socket.socket(fileno=os.dup(0)) as stream:
         try:
-            accepted = exchange(stream, args.channel, args.credentials, args.adapter,
+            credential_path = args.credentials or Path(os.environ["CREDENTIALS_DIRECTORY"]) / "provider"
+            accepted = exchange(stream, args.channel, credential_path, args.adapter,
                                 pwd.getpwnam("nut-guardian").pw_uid)
         except (OSError, ValueError, ImportError, KeyError, subprocess.TimeoutExpired):
             accepted = False

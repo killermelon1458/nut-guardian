@@ -87,7 +87,8 @@ from pathlib import Path
 message = json.load(sys.stdin)
 assert message["command"] == "/malicious/path"
 channel = sys.argv[1]
-assert "--credentials" in sys.argv if channel == "pushover" else "--recipient-env" in sys.argv
+assert "--credential-bundle" in sys.argv
+assert ("--recipient-env" in sys.argv) == (channel == "email")
 sys.exit(0 if channel in ("pushover", "email") else 1)
 """)
             for channel, request, expected in (

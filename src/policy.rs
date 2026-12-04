@@ -158,7 +158,13 @@ pub struct State {
     #[serde(default)]
     protection_alert_runs: Vec<u64>,
     #[serde(default)]
+    shutdown_alert_runs: Vec<u64>,
+    #[serde(default)]
     pub notifications: BTreeMap<String, PendingNotification>,
+    #[serde(default)]
+    pub startup_notified: bool,
+    #[serde(default)]
+    pub startup_after_commitment: bool,
     #[serde(default)]
     previous_notification_budget: Option<NotificationBudgetHistory>,
 }
@@ -228,6 +234,12 @@ pub struct ShutdownExecution {
     pub accepted_ms: Option<u64>,
     #[serde(default)]
     pub progress_unconfirmed: bool,
+    #[serde(default)]
+    terminal_ms: Option<u64>,
+    #[serde(default)]
+    last_failure_notice_ms: Option<u64>,
+    #[serde(default)]
+    emergency_backoff_step: u8,
 }
 
 fn first_series() -> u8 {
@@ -266,7 +278,10 @@ impl State {
             ordinary_runs: vec![],
             critical_runs: vec![],
             protection_alert_runs: vec![],
+            shutdown_alert_runs: vec![],
             notifications: BTreeMap::new(),
+            startup_notified: false,
+            startup_after_commitment: false,
             previous_notification_budget: None,
         }
     }
@@ -276,6 +291,8 @@ impl State {
         // A restart invalidates sample streaks. Boot-clock outage deadlines survive service restarts.
         self.online_samples = 0;
         if new_boot {
+            self.startup_notified = false;
+            self.startup_after_commitment = self.committed;
             if self.outage_ms.is_some() || self.committed || self.preparation.is_some() {
                 self.previous_boot = Some(BootHistory {
                     boot_id: self.boot_id.clone(),
@@ -288,7 +305,9 @@ impl State {
             self.previous_notification_budget = Some(NotificationBudgetHistory {
                 boot_id: self.boot_id.clone(),
                 routine_attempts: self.ordinary_runs.len(),
-                critical_attempts: self.critical_runs.len() + self.protection_alert_runs.len(),
+                critical_attempts: self.critical_runs.len()
+                    + self.protection_alert_runs.len()
+                    + self.shutdown_alert_runs.len(),
                 pending: self.notifications.len(),
             });
             self.boot_id = boot_id;
@@ -305,6 +324,7 @@ impl State {
             self.ordinary_runs.clear();
             self.critical_runs.clear();
             self.protection_alert_runs.clear();
+            self.shutdown_alert_runs.clear();
             self.notifications.clear();
             self.alarm = AlarmState::default();
         } else {
@@ -595,6 +615,7 @@ impl<'a> Engine<'a> {
         self.last_boot_ms = now;
         let mut decision = Decision::new();
         let old_phase = self.state.phase;
+        let previous_power = self.state.last_power;
         let age = sample.acquired_boot_ms.map_or_else(
             || clock.wall_ms.saturating_sub(sample.wall_ms),
             |stamp| clock.boot_ms.saturating_sub(stamp),
@@ -622,6 +643,12 @@ impl<'a> Engine<'a> {
             self.state.loss_ms.get_or_insert(now);
         }
 
+        if previous_power == Some(Power::Battery)
+            && self.state.last_power == Some(Power::Online)
+            && self.state.online_samples >= 2
+        {
+            self.lifecycle_alert("utility_restored", None, now, &mut decision);
+        }
         let mut evaluator = self.evaluate(&sample, now);
         let conditions: Vec<_> = self
             .rules
@@ -872,17 +899,38 @@ impl<'a> Engine<'a> {
         }
         let fresh_emergency = sample.power() == Some(Power::Battery)
             && sample.flags().is_some_and(|flags| flags.contains("LB"));
-        if fresh_emergency {
-            if let Some(item) = self.state.shutdown_execution.as_mut().filter(|item| {
-                item.stage == ShutdownStage::TerminalFailure
-                    && item.emergency
-                    && elapsed(
-                        now,
-                        Some(item.series_started_ms),
-                        self.config.shutdown.persistent_emergency_retry_secs,
-                    )
-            }) {
-                item.pending_escalation = Some("persistent fresh low battery".into());
+        if let Some(item) = self
+            .state
+            .shutdown_execution
+            .as_mut()
+            .filter(|item| item.stage == ShutdownStage::TerminalFailure)
+        {
+            let seconds = if item.emergency {
+                (self
+                    .config
+                    .shutdown
+                    .emergency_cooldown_secs
+                    .saturating_mul(1 << item.emergency_backoff_step.min(8)))
+                .min(self.config.shutdown.emergency_max_backoff_secs)
+            } else {
+                self.config.shutdown.ordinary_terminal_retry_secs
+            };
+            if item.pending_escalation.is_none()
+                && (fresh_emergency || (!item.emergency && sample.power() == Some(Power::Battery)))
+                && elapsed(
+                    now,
+                    item.terminal_ms.or(Some(item.series_started_ms)),
+                    seconds,
+                )
+            {
+                item.pending_escalation = Some(
+                    if item.emergency {
+                        "persistent fresh low battery"
+                    } else {
+                        "persistent battery operation"
+                    }
+                    .into(),
+                );
             }
         }
         self.shutdown_progress(now, &mut decision);
@@ -1108,6 +1156,9 @@ impl<'a> Engine<'a> {
             pending_escalation: None,
             accepted_ms: None,
             progress_unconfirmed: false,
+            terminal_ms: None,
+            last_failure_notice_ms: None,
+            emergency_backoff_step: 0,
         });
     }
 
@@ -1126,6 +1177,42 @@ impl<'a> Engine<'a> {
         }
     }
 
+    pub fn lifecycle_alert(
+        &mut self,
+        event: &str,
+        reason: Option<&str>,
+        now: u64,
+        decision: &mut Decision,
+    ) {
+        let critical = matches!(event, "shutdown_committed" | "startup_after_commitment");
+        let incident = self.state.shutdown_execution.as_ref().map_or_else(
+            || self.state.boot_id.clone(),
+            |item| item.pick.incident.clone(),
+        );
+        let rule = reason.map_or_else(
+            || format!("lifecycle:{event}"),
+            |reason| format!("lifecycle:{event}:{reason}"),
+        );
+        for action in self.config.lifecycle_notifications.actions(event) {
+            self.emit_with_budget(
+                Pick {
+                    incident: incident.clone(),
+                    rule: rule.clone(),
+                    action: action.clone(),
+                    severity: if critical {
+                        Severity::Critical
+                    } else {
+                        Severity::Info
+                    },
+                },
+                EffectKind::Notify,
+                now,
+                decision,
+                if critical { Some("shutdown") } else { None },
+            );
+        }
+    }
+
     pub fn operational_alert(&mut self, reason: &str, now: u64, decision: &mut Decision) {
         for id in &self.config.shutdown.failure_notify {
             let pick = Pick {
@@ -1134,7 +1221,7 @@ impl<'a> Engine<'a> {
                 action: id.clone(),
                 severity: Severity::Critical,
             };
-            self.emit(pick, EffectKind::Notify, now, decision);
+            self.emit_with_budget(pick, EffectKind::Notify, now, decision, Some("capability"));
         }
     }
 
@@ -1150,11 +1237,13 @@ impl<'a> Engine<'a> {
     }
 
     pub fn request_shutdown_retry(&mut self, reason: &str, emergency: bool) {
+        if reason == "broker authorization restored"
+            && !self.config.shutdown.retry_on_authorization_recovery
+        {
+            return;
+        }
         if let Some(item) = self.state.shutdown_execution.as_mut() {
-            if item.stage == ShutdownStage::Simulated
-                || (item.series >= self.config.shutdown.escalation_series
-                    && (emergency || !item.emergency))
-            {
+            if item.stage == ShutdownStage::Simulated {
                 return;
             }
             if emergency {
@@ -1176,9 +1265,15 @@ impl<'a> Engine<'a> {
             item.stage,
             ShutdownStage::RequestRejected | ShutdownStage::OutcomeUncertain
         ) {
-            item.stage = if item.attempts < self.config.shutdown.attempts {
+            item.stage = if item.attempts
+                < if item.emergency {
+                    self.config.shutdown.emergency_attempts
+                } else {
+                    self.config.shutdown.attempts
+                } {
                 ShutdownStage::RetryPending
             } else {
+                item.terminal_ms = Some(now);
                 ShutdownStage::TerminalFailure
             };
         }
@@ -1206,23 +1301,26 @@ impl<'a> Engine<'a> {
                 );
                 notice.action = action.clone();
                 notice.severity = Severity::Critical;
-                self.emit(notice, EffectKind::Notify, now, decision);
+                self.emit_with_budget(notice, EffectKind::Notify, now, decision, Some("shutdown"));
             }
             return;
         }
         if (item.stage == ShutdownStage::TerminalFailure || item.progress_unconfirmed)
-            && item.pending_escalation.is_some()
-            && (item.series < self.config.shutdown.escalation_series || item.emergency)
-            && elapsed(
-                now,
-                Some(item.series_started_ms),
-                if item.series < self.config.shutdown.escalation_series {
+            && item.pending_escalation.as_ref().is_some_and(|reason| {
+                let delay = if reason == "new emergency" {
                     self.config.shutdown.escalation_backoff_secs
+                } else if item.emergency {
+                    self.config.shutdown.emergency_retry_secs
                 } else {
-                    self.config.shutdown.persistent_emergency_retry_secs
-                },
-            )
+                    self.config.shutdown.retry_secs
+                };
+                elapsed(now, Some(item.series_started_ms), delay)
+            })
         {
+            if item.pending_escalation.as_deref() == Some("persistent fresh low battery") {
+                item.emergency_backoff_step = item.emergency_backoff_step.saturating_add(1);
+            }
+            item.terminal_ms = None;
             item.series = item.series.saturating_add(1);
             item.series_started_ms = now;
             item.attempts = 0;
@@ -1241,17 +1339,23 @@ impl<'a> Engine<'a> {
             item.notified = true;
             let pick = item.pick.clone();
             let series = item.series;
+            let page = item
+                .last_failure_notice_ms
+                .is_none_or(|last| now.saturating_sub(last) >= 300_000);
+            if page {
+                item.last_failure_notice_ms = Some(now);
+            }
             decision.record(
                 "shutdown_terminal_failure",
                 &pick,
                 json!({"attempts":item.attempts,"last_result":item.last_result}),
             );
-            for action in &self.config.shutdown.failure_notify {
+            for action in self.config.shutdown.failure_notify.iter().filter(|_| page) {
                 let mut notice = pick.clone();
                 notice.rule = format!("shutdown_terminal_failure:{}:series-{series}", pick.rule);
                 notice.action = action.clone();
                 notice.severity = Severity::Critical;
-                self.emit(notice, EffectKind::Notify, now, decision);
+                self.emit_with_budget(notice, EffectKind::Notify, now, decision, Some("shutdown"));
             }
             return;
         }
@@ -1375,6 +1479,17 @@ impl<'a> Engine<'a> {
     }
 
     fn emit(&mut self, pick: Pick, kind: EffectKind, now: u64, decision: &mut Decision) -> String {
+        self.emit_with_budget(pick, kind, now, decision, None)
+    }
+
+    fn emit_with_budget(
+        &mut self,
+        pick: Pick,
+        kind: EffectKind,
+        now: u64,
+        decision: &mut Decision,
+        reserved: Option<&str>,
+    ) -> String {
         if matches!(kind, EffectKind::Notify | EffectKind::Exec) {
             let critical =
                 matches!(kind, EffectKind::Notify) && pick.severity == Severity::Critical;
@@ -1397,17 +1512,11 @@ impl<'a> Engine<'a> {
                 !stamps.is_empty()
             });
             let stamps = self.state.action_runs.entry(key).or_default();
-            let is_protection_alert = critical
-                && (pick.rule.starts_with("shutdown_terminal_failure:")
-                    || pick.rule.starts_with("shutdown_progress_unconfirmed:")
-                    || pick.rule.ends_with("_unavailable")
-                    || pick.rule == "safety_state_uncertain");
-            let total = if is_protection_alert {
-                &mut self.state.protection_alert_runs
-            } else if critical {
-                &mut self.state.critical_runs
-            } else {
-                &mut self.state.ordinary_runs
+            let total = match reserved {
+                Some("shutdown") => &mut self.state.shutdown_alert_runs,
+                Some("capability") => &mut self.state.protection_alert_runs,
+                _ if critical => &mut self.state.critical_runs,
+                _ => &mut self.state.ordinary_runs,
             };
             let cutoff = budget.window_secs * 1000;
             stamps.retain(|stamp| now.saturating_sub(*stamp) < cutoff);
@@ -1749,7 +1858,14 @@ impl<'a> Engine<'a> {
                 result,
                 ShutdownStage::RequestRejected | ShutdownStage::OutcomeUncertain
             ) {
-                item.next_ms = Some(after(self.last_boot_ms, self.config.shutdown.retry_secs));
+                item.next_ms = Some(after(
+                    self.last_boot_ms,
+                    if item.emergency {
+                        self.config.shutdown.emergency_retry_secs
+                    } else {
+                        self.config.shutdown.retry_secs
+                    },
+                ));
             }
         }
         if receipt.alarm && self.state.alarm.pending.as_ref() == Some(&receipt.id) {

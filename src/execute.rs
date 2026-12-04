@@ -927,6 +927,18 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
     .replace("{action}", &pick.action)
     .replace("{severity}", severity)
     .replace("{snapshot}", &serialized);
+    let label = if pick.rule.starts_with("lifecycle:shutdown_committed:") {
+        Some(if config.shutdown_mode() == Mode::DryRun {
+            "Simulated shutdown committed. No host shutdown was requested."
+        } else {
+            "Graceful shutdown committed. Request acceptance and completion are not yet confirmed."
+        })
+    } else if pick.rule == "lifecycle:startup_after_commitment" {
+        Some("Guardian started after a recorded commitment. The cause of the shutdown and unattended recovery are unconfirmed.")
+    } else {
+        None
+    };
+    let message = label.map_or(message.clone(), |label| format!("{label}\n{message}"));
     payload["message"] = json!(message.chars().take(8000).collect::<String>());
     for attempt in 0..=*retries {
         let result = if config.effective_profile().host_shutdown == Execution::Live

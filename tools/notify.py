@@ -53,7 +53,7 @@ def credentials(path, keys):
     return result
 
 
-def source_email_environment(path, simulated_decision, recipient_env):
+def source_email_environment(path, simulated_decision, recipient_env, project=False):
     # Bash reads the already validated file descriptor. Standard input still
     # carries Guardian's event. Shell and library output must stay private.
     descriptor = open_private(path)
@@ -68,6 +68,7 @@ def source_email_environment(path, simulated_decision, recipient_env):
         "guardian-email", f"/dev/fd/{descriptor}", str(Path(__file__).resolve()),
         *(["--simulated-decision"] if simulated_decision else []),
         *(["--recipient-env", recipient_env] if recipient_env else []),
+        *(["--project-credentials"] if project else []),
     ], {"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
 
 
@@ -109,11 +110,13 @@ def main():
     parser.add_argument("channel", choices=("email", "pushover"))
     sources = parser.add_mutually_exclusive_group(required=True)
     sources.add_argument("--credentials", type=Path)
+    sources.add_argument("--credential-bundle", type=Path, help="private JSON projected by the source owner")
     sources.add_argument("--shell-env", type=Path, help="source the trusted email export file")
     sources.add_argument("--email-descriptor", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--recipient-env", help="email recipient variable in the trusted Bash export file")
     parser.add_argument("--simulated-decision", action="store_true",
                         help="label the current simulated shutdown decision")
+    parser.add_argument("--project-credentials", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         if args.recipient_env and (args.channel != "email" or args.credentials
@@ -123,7 +126,30 @@ def main():
             if args.channel != "email":
                 return 1
             if args.shell_env:
-                source_email_environment(args.shell_env, args.simulated_decision, args.recipient_env)
+                source_email_environment(args.shell_env, args.simulated_decision, args.recipient_env, args.project_credentials)
+        if args.email_descriptor is not None:
+            with os.fdopen(args.email_descriptor, "rb") as stream:
+                fields = stream.read(32769).split(b"\0")
+            if (len(fields) != len(EMAIL_KEYS) + 1 or fields[-1]
+                    or any(not value for value in fields[:-1])):
+                return 1
+            values = dict(zip(email_keys(args.recipient_env), (field.decode() for field in fields[:-1])))
+        elif args.credential_bundle:
+            values = json.loads(private_file(args.credential_bundle))
+            required = set(email_keys(args.recipient_env) if args.channel == "email" else PUSH_KEYS)
+            if not isinstance(values, dict) or set(values) != required or any(
+                not isinstance(value, str) or not value for value in values.values()
+            ):
+                return 1
+        else:
+            values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
+        if args.project_credentials:
+            if not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
+                return 1
+            # This mode is used exclusively as the producer of a root-owned
+            # runtime credential transfer. Never run it in a diagnostic shell.
+            json.dump(values, sys.stdout)
+            return 0
         raw = sys.stdin.buffer.read(MAX_CONTEXT + 1)
         if len(raw) > MAX_CONTEXT:
             return 1
@@ -135,15 +161,6 @@ def main():
             label = ("Simulated shutdown committed." if phase == "shutdown_committed" else
                      "Simulated shutdown policy triggered. Commitment has not been confirmed.")
             payload["message"] = f"{label} No actual host shutdown requested.\n{payload['message']}"
-        if args.email_descriptor is not None:
-            with os.fdopen(args.email_descriptor, "rb") as stream:
-                fields = stream.read(32769).split(b"\0")
-            if (len(fields) != len(EMAIL_KEYS) + 1 or fields[-1]
-                    or any(not value for value in fields[:-1])):
-                return 1
-            values = dict(zip(email_keys(args.recipient_env), (field.decode() for field in fields[:-1])))
-        else:
-            values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
         return 0 if deliver(args.channel, values, payload, args.recipient_env) else 1
     except Exception:
         # A provider response can contain request details. Emit no credentials or transport payload.

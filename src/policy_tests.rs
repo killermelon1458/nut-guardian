@@ -629,7 +629,7 @@ fn shutdown_dispatch_failures_retry_with_original_deadline_and_finish_explicitly
     use crate::policy::ShutdownStage;
     let mut config = profile();
     config.mode = Mode::HostShutdown;
-    config.shutdown.attempts = 3;
+    config.shutdown.emergency_attempts = 3;
     config.shutdown.retry_secs = 2;
     config.actions.insert(
         "alert".into(),
@@ -684,7 +684,7 @@ fn shutdown_dispatch_failures_retry_with_original_deadline_and_finish_explicitly
             .count(),
         1
     );
-    assert!(observe(&mut engine, 100, Some("OB LB"), None)
+    assert!(observe(&mut engine, 8, Some("OB LB"), None)
         .effects
         .is_empty());
 }
@@ -852,6 +852,7 @@ fn emergency_after_terminal_failure_gets_one_bounded_new_series() {
     let mut config = profile();
     config.mode = Mode::HostShutdown;
     config.shutdown.attempts = 1;
+    config.shutdown.emergency_attempts = 1;
     config.shutdown.escalation_series = 2;
     let mut eng = Engine::new(&config, state());
     for seconds in [0, 15, 30] {
@@ -890,8 +891,7 @@ fn emergency_after_terminal_failure_gets_one_bounded_new_series() {
     let action_id = second.action_id.clone().unwrap();
     deny(&mut eng, action_id);
     observe(&mut eng, 63, Some("OB LB"), None);
-    eng.request_shutdown_retry("operator", false);
-    assert!(observe(&mut eng, 120, Some("OB LB"), None)
+    assert!(observe(&mut eng, 66, Some("OB LB"), None)
         .effects
         .is_empty());
     assert!(eng.state.committed);
@@ -919,13 +919,12 @@ fn independent_delivery_and_beeper_do_not_arm_host_shutdown() {
 fn persistent_low_battery_survives_restart_and_can_retry_after_the_initial_series_cap() {
     let mut config = profile();
     config.mode = Mode::HostShutdown;
-    config.shutdown.attempts = 1;
+    config.shutdown.emergency_attempts = 1;
     config.shutdown.escalation_series = 1;
-    config.shutdown.persistent_emergency_retry_secs = 300;
     let mut engine = Engine::new(&config, state());
     let mut attempts = Vec::new();
-    for sec in [1, 4, 100, 299, 300, 301, 305, 600, 601] {
-        if [100, 305].contains(&sec) {
+    for sec in [1, 4, 8, 13, 14, 17, 20, 32, 36, 37] {
+        if [8, 20].contains(&sec) {
             let mut saved: State =
                 serde_json::from_value(serde_json::to_value(&engine.state).unwrap()).unwrap();
             saved.restore(engine.state.boot_id.clone(), sec * 1000);
@@ -943,7 +942,7 @@ fn persistent_low_battery_survives_restart_and_can_retry_after_the_initial_serie
                 pick: effect.pick.clone(),
                 workload: None,
                 recovery: false,
-                outcome: if sec >= 601 {
+                outcome: if sec >= 37 {
                     Outcome::Changed
                 } else {
                     Outcome::Failed
@@ -953,7 +952,7 @@ fn persistent_low_battery_survives_restart_and_can_retry_after_the_initial_serie
             });
         }
     }
-    assert_eq!(attempts, [1, 301, 601]);
+    assert_eq!(attempts, [1, 14, 37]);
     for sec in [610, 1220, 2500] {
         assert!(shutdown(&observe(&mut engine, sec, Some("OB LB"), Some("10"))).is_none());
     }
