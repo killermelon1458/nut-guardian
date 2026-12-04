@@ -1,0 +1,10 @@
+{
+  "commit": {
+    "record_boot_ms_minus_t0": 31178,
+    "arrival_minus_t0": 31219,
+    "rule": "sustained_outage"
+  },
+  "expected": "outage rule at 30 s",
+  "max_status_age_ms": 2000,
+  "held": true
+}

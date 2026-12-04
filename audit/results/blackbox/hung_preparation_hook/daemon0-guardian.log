@@ -1,0 +1,17 @@
+1796383934362 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.1.0"}
+1796383934362 Info communication_healthy rule=- incident=- action=- id=- null
+1796383936362 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971093-1 action= id=- null
+1796383938362 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971093-1 action= id=- null
+1796383938362 Info phase rule=- incident=- action=- id=- null
+1796383944362 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979093-2 action= id=- null
+1796383944362 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979093-2 action=loss_message id=- "Utility power lost"
+1796383954363 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989093-3 action= id=- null
+1796383954363 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989093-3 action=prepare id=- {"deadline_ms":27004093,"hook_deadline_ms":26999093}
+1796383954363 Info phase rule=- incident=- action=- id=- null
+1796383954363 Warning action_dispatched rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989093-3 action=prepare id=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989093-5 null
+1796383966363 Warning action_result rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989093-3 action=prepare id=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989093-4 "action timeout, cancellation or invalid pipe"
+1796383968363 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003094-6 action= id=- null
+1796383968363 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003094-6 action=graceful id=- {"emergency":false,"mode":"host_shutdown"}
+1796383968363 Info phase rule=- incident=- action=- id=- null
+1796383968363 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003094-6 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003094-7 null
+1796383968363 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003094-6 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003094-7 "shutdown unarmed"

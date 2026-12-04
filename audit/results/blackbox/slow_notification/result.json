@@ -1,0 +1,10 @@
+{
+  "guarantee": "slow notifications do not delay protective actions",
+  "commit": {
+    "record_boot_ms_minus_t0": 32000,
+    "arrival_minus_t0": 32010,
+    "rule": "sustained_outage"
+  },
+  "dry_run_notification_process_spawned": true,
+  "held": true
+}

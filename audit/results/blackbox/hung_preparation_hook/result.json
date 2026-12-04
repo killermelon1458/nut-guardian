@@ -1,0 +1,11 @@
+{
+  "guarantee": "hung critical hook cannot extend the deadline; it is killed at commitment",
+  "hook_started": true,
+  "commit": {
+    "record_boot_ms_minus_t0": 31015,
+    "arrival_minus_t0": 31045,
+    "rule": "sustained_outage"
+  },
+  "hook_survived_commit": false,
+  "held": true
+}

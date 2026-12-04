@@ -1,0 +1,35 @@
+1796383934344 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.1.0"}
+1796383934347 Info communication_healthy rule=- incident=- action=- id=- null
+1796383936345 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971075-1 action= id=- null
+1796383938345 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971075-1 action= id=- null
+1796383938345 Info phase rule=- incident=- action=- id=- null
+1796383944345 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979076-2 action= id=- null
+1796383944345 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979076-2 action=loss_message id=- "Utility power lost"
+1796383954345 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989076-3 action= id=- null
+1796383954345 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989076-3 action=prepare id=- {"deadline_ms":27004076,"hook_deadline_ms":26999076}
+1796383954345 Info phase rule=- incident=- action=- id=- null
+1796383968346 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-4 action= id=- null
+1796383968346 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-4 action=graceful id=- {"emergency":false,"mode":"host_shutdown"}
+1796383968346 Info phase rule=- incident=- action=- id=- null
+1796383968346 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-5 null
+1796383968346 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-5 "shutdown unarmed"
+1796383970346 Critical rule_recovered rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27003077-4 action= id=- null
+1796383972346 Warning rule_recovered rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989076-3 action= id=- null
+1796383972346 Warning rule_recovered rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979076-2 action= id=- null
+1796383972346 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27007077-6 action= id=- null
+1796383972346 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979076-2 action=restored_message id=- "Utility power restored"
+1796383976471 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.1.0"}
+1796383976471 Critical shutdown_committed rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27011202-7 action=commit id=- {"emergency":false,"mode":"host_shutdown"}
+1796383976471 Warning communication_degraded rule=- incident=- action=- id=- "protective deadline reached"
+1796383976471 Critical action_dispatched rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27011202-7 action=commit id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27011202-8 null
+1796383976471 Warning action_result rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27011202-7 action=commit id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27011202-8 "shutdown unarmed"
+1796383984473 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.1.0"}
+1796383984473 Critical shutdown_committed rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27019204-9 action=commit id=- {"emergency":false,"mode":"host_shutdown"}
+1796383984473 Warning communication_degraded rule=- incident=- action=- id=- "protective deadline reached"
+1796383984473 Critical action_dispatched rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27019204-9 action=commit id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27019204-10 null
+1796383984473 Warning action_result rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27019204-9 action=commit id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27019204-10 "shutdown unarmed"
+1796383992476 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.1.0"}
+1796383992476 Critical shutdown_committed rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27027207-11 action=commit id=- {"emergency":false,"mode":"host_shutdown"}
+1796383992476 Warning communication_degraded rule=- incident=- action=- id=- "protective deadline reached"
+1796383992476 Critical action_dispatched rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27027207-11 action=commit id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27027207-12 null
+1796383992476 Warning action_result rule=shutdown_deadline incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27027207-11 action=commit id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27027207-12 "shutdown unarmed"

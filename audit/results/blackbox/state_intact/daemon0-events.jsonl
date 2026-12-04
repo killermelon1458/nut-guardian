@@ -1,0 +1,7 @@
+{"boot_ms":26978080,"detail":{"mode":"dry_run","version":"0.1.0"},"event":"started","severity":"info","wall_ms":1796383943350}
+{"boot_ms":26978081,"detail":"NUT data stale or driver unavailable","event":"communication_degraded","severity":"warning","wall_ms":1796383943350}
+{"action":"","boot_ms":26988082,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26988082-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796383953351}
+{"action":"graceful","boot_ms":26988082,"detail":{"emergency":false,"mode":"dry_run"},"event":"shutdown_committed","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26988082-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796383953351}
+{"boot_ms":26988082,"event":"phase","from":"abnormal","severity":"info","to":"shutdown_committed","wall_ms":1796383953351}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26988082-3","boot_ms":26988082,"event":"action_dispatched","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26988082-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796383953351}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26988082-3","boot_ms":26988082,"detail":"graceful shutdown dry run","event":"action_result","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26988082-2","outcome":"simulated","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796383953351}

@@ -1,0 +1,11 @@
+{"boot_ms":27022137,"detail":{"mode":"dry_run","version":"0.1.0"},"event":"started","severity":"info","wall_ms":1796383987407}
+{"boot_ms":27022138,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796383987407}
+{"action":"","boot_ms":27024138,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27024138-1","rule":"confirm_online","severity":"info","wall_ms":1796383989407}
+{"action":"","boot_ms":27026138,"detail":null,"event":"rule_recovered","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27024138-1","rule":"confirm_online","severity":"info","wall_ms":1796383991407}
+{"boot_ms":27026138,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796383991407}
+{"boot_ms":27030138,"detail":"NUT data stale or driver unavailable","event":"communication_degraded","severity":"warning","wall_ms":1796383995408}
+{"action":"","boot_ms":27040139,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796384005408}
+{"action":"graceful","boot_ms":27040139,"detail":{"emergency":false,"mode":"dry_run"},"event":"shutdown_committed","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796384005408}
+{"boot_ms":27040139,"event":"phase","from":"abnormal","severity":"info","to":"shutdown_committed","wall_ms":1796384005408}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-3","boot_ms":27040139,"event":"action_dispatched","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796384005408}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-3","boot_ms":27040139,"detail":"graceful shutdown dry run","event":"action_result","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2","outcome":"simulated","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796384005408}

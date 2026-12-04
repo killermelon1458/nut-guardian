@@ -1,0 +1,6 @@
+1796383962857 Warning state_unavailable rule=- incident=- action=- id=- "state unavailable or corrupt; recovery ownership suppressed"
+1796383962857 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.1.0"}
+1796383962858 Info phase rule=- incident=- action=- id=- null
+1796383962858 Warning communication_degraded rule=- incident=- action=- id=- "NUT data stale or driver unavailable"
+1796383978859 Warning rule_activated rule=communication_degraded incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27013589-1 action= id=- null
+1796383978859 Warning message rule=communication_degraded incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27013589-1 action=comms_warning id=- "UPS data unavailable for 15 seconds"

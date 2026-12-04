@@ -1,0 +1,6 @@
+{"boot_ms":26997588,"detail":"state unavailable or corrupt; recovery ownership suppressed","event":"state_unavailable","severity":"warning","wall_ms":1796383962857}
+{"boot_ms":26997588,"detail":{"mode":"dry_run","version":"0.1.0"},"event":"started","severity":"info","wall_ms":1796383962857}
+{"boot_ms":26997589,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796383962858}
+{"boot_ms":26997589,"detail":"NUT data stale or driver unavailable","event":"communication_degraded","severity":"warning","wall_ms":1796383962858}
+{"action":"","boot_ms":27013589,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27013589-1","rule":"communication_degraded","severity":"warning","wall_ms":1796383978859}
+{"action":"comms_warning","boot_ms":27013589,"detail":"UPS data unavailable for 15 seconds","event":"message","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-27013589-1","rule":"communication_degraded","severity":"warning","wall_ms":1796383978859}

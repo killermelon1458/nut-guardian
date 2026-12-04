@@ -1,0 +1,16 @@
+1796383934344 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.1.0"}
+1796383934346 Info communication_healthy rule=- incident=- action=- id=- null
+1796383936345 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971076-1 action= id=- null
+1796383940345 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971076-1 action= id=- null
+1796383940345 Info phase rule=- incident=- action=- id=- null
+1796383946345 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26981076-2 action= id=- null
+1796383946345 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26981076-2 action=loss_message id=- "Utility power lost"
+1796383946345 Warning action_dispatched rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26981076-2 action=slow_notify id=93be944f-2af8-497a-81bf-ecf25f53a6c3-26981076-3 null
+1796383956346 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26991076-4 action= id=- null
+1796383956346 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26991076-4 action=prepare id=- {"deadline_ms":27006076,"hook_deadline_ms":27001076}
+1796383956346 Info phase rule=- incident=- action=- id=- null
+1796383970346 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27005077-5 action= id=- null
+1796383970346 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27005077-5 action=graceful id=- {"emergency":false,"mode":"dry_run"}
+1796383970346 Info phase rule=- incident=- action=- id=- null
+1796383970346 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27005077-5 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27005077-6 null
+1796383970346 Critical action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27005077-5 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27005077-6 "graceful shutdown dry run"

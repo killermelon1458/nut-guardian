@@ -1,0 +1,12 @@
+1796383934346 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.1.0"}
+1796383934347 Info communication_healthy rule=- incident=- action=- id=- null
+1796383936346 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971077-1 action= id=- null
+1796383938346 Critical rule_activated rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2 action= id=- null
+1796383938346 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26971077-1 action= id=- null
+1796383938346 Critical shutdown_committed rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2 action=emergency id=- {"emergency":true,"mode":"host_shutdown"}
+1796383938346 Info phase rule=- incident=- action=- id=- null
+1796383938346 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-3 null
+1796383938346 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-3 "shutdown unarmed"
+1796383944347 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979077-4 action= id=- null
+1796383944347 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26979077-4 action=loss_message id=- "Utility power lost"
+1796383954347 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-26989078-5 action= id=- null

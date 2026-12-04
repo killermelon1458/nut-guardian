@@ -1,0 +1,11 @@
+1796384025419 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.1.0"}
+1796384025420 Info communication_healthy rule=- incident=- action=- id=- null
+1796384027420 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27062150-1 action= id=- null
+1796384029420 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27062150-1 action= id=- null
+1796384029420 Info phase rule=- incident=- action=- id=- null
+1796384034230 Warning communication_degraded rule=- incident=- action=- id=- "Resource temporarily unavailable (os error 11)"
+1796384044230 Critical rule_activated rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27078961-2 action= id=- null
+1796384044230 Critical shutdown_committed rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27078961-2 action=graceful id=- {"emergency":false,"mode":"dry_run"}
+1796384044230 Info phase rule=- incident=- action=- id=- null
+1796384044230 Critical action_dispatched rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27078961-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27078961-3 null
+1796384044230 Critical action_result rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27078961-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27078961-3 "graceful shutdown dry run"

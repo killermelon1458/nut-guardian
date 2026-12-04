@@ -1,0 +1,8 @@
+{
+  "guarantee": "communication loss after a confirmed outage still leads to shutdown after restart",
+  "commit_after_restart": null,
+  "startup_warnings": [
+    "state_unavailable"
+  ],
+  "held": false
+}

@@ -1,0 +1,11 @@
+1796383987407 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.1.0"}
+1796383987407 Info communication_healthy rule=- incident=- action=- id=- null
+1796383989407 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27024138-1 action= id=- null
+1796383991407 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27024138-1 action= id=- null
+1796383991407 Info phase rule=- incident=- action=- id=- null
+1796383995408 Warning communication_degraded rule=- incident=- action=- id=- "NUT data stale or driver unavailable"
+1796384005408 Critical rule_activated rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2 action= id=- null
+1796384005408 Critical shutdown_committed rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2 action=graceful id=- {"emergency":false,"mode":"dry_run"}
+1796384005408 Info phase rule=- incident=- action=- id=- null
+1796384005408 Critical action_dispatched rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-3 null
+1796384005408 Critical action_result rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-27040139-3 "graceful shutdown dry run"

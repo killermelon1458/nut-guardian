@@ -1,0 +1,5 @@
+1796384002366 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.1.0"}
+1796384002366 Info phase rule=- incident=- action=- id=- null
+1796384002366 Warning communication_degraded rule=- incident=- action=- id=- "NUT data stale or driver unavailable"
+1796384018367 Warning rule_activated rule=communication_degraded incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27053098-1 action= id=- null
+1796384018367 Warning message rule=communication_degraded incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-27053098-1 action=comms_warning id=- "UPS data unavailable for 15 seconds"

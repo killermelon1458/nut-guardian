@@ -1,0 +1,37 @@
+# collected 2026-12-04T05:34:50-06:00 (read-only probes)
+## live service /proc status
+Uid:	1000	1000	1000	1000
+CapEff:	0000000000000000
+NoNewPrivs:	1
+## sudo under NNP (no command, -n -l)
+sudo: The "no new privileges" flag is set, which prevents sudo from running as root.
+## validate host_shutdown armed: plain vs --initial (ExecStartPre)
+Configuration valid (HostShutdown)
+nut-guardian: initial installer accepts dry_run, unarmed shutdown and unmanaged beeper settings only
+## linger / user manager
+Linger=yes
+-rw-r--r-- 1 root root 0 Mar 15  2026 /var/lib/systemd/linger/obtuse
+ActiveEnterTimestamp=Thu 2026-12-03 22:03:03 CST
+2026-12-03 22:02:45
+enabled
+WatchdogUSec=0
+NRestarts=0
+ActiveEnterTimestamp=Fri 2026-12-04 00:30:05 CST
+StartLimitIntervalUSec=10s
+StartLimitBurst=5
+● network.target not-found inactive dead network.target
+## NUT boot enablement
+enabled
+enabled
+masked
+ExecMainStartTimestamp=Thu 2026-12-03 22:46:17 CST
+## toolchain
+ext4   rw,relatime
+1005M	/tmp/nut-guardian-rust
+1.85.1-x86_64-unknown-linux-gnu
+## reproducible build
+b91619cc6ebaaf4b99b29172c5e3975a58e0d5c10072674f88a78f321f4b64c3  /home/obtuse/.local/libexec/nut-guardian/nut-guardian
+b91619cc6ebaaf4b99b29172c5e3975a58e0d5c10072674f88a78f321f4b64c3  /tmp/claude-1000/s/860192178294/scratchpad/blackbox-build/target/release/nut-guardian
+D /tmp 1777 root root 30d
+#q /var/tmp 1777 root root 30d
+/usr/lib/tmpfiles.d/tmp.conf: D /tmp 1777 root root 30d

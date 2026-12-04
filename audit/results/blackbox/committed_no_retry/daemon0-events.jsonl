@@ -1,0 +1,12 @@
+{"boot_ms":26969077,"detail":{"mode":"host_shutdown","version":"0.1.0"},"event":"started","severity":"info","wall_ms":1796383934346}
+{"boot_ms":26969078,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796383934347}
+{"action":"","boot_ms":26971077,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26971077-1","rule":"confirm_online","severity":"info","wall_ms":1796383936346}
+{"action":"","boot_ms":26973077,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2","rule":"low_battery","severity":"critical","wall_ms":1796383938346}
+{"action":"","boot_ms":26973077,"detail":null,"event":"rule_recovered","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26971077-1","rule":"confirm_online","severity":"info","wall_ms":1796383938346}
+{"action":"emergency","boot_ms":26973077,"detail":{"emergency":true,"mode":"host_shutdown"},"event":"shutdown_committed","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2","rule":"low_battery","severity":"critical","wall_ms":1796383938346}
+{"boot_ms":26973077,"event":"phase","from":"normal","severity":"info","to":"shutdown_committed","wall_ms":1796383938346}
+{"action":"emergency","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-3","boot_ms":26973077,"event":"action_dispatched","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2","rule":"low_battery","severity":"critical","wall_ms":1796383938346}
+{"action":"emergency","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-3","boot_ms":26973077,"detail":"shutdown unarmed","event":"action_result","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26973077-2","outcome":"failed","rule":"low_battery","severity":"warning","wall_ms":1796383938346}
+{"action":"","boot_ms":26979077,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26979077-4","rule":"utility_lost","severity":"warning","wall_ms":1796383944347}
+{"action":"loss_message","boot_ms":26979077,"detail":"Utility power lost","event":"message","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26979077-4","rule":"utility_lost","severity":"warning","wall_ms":1796383944347}
+{"action":"","boot_ms":26989078,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-26989078-5","rule":"prepare_on_battery","severity":"warning","wall_ms":1796383954347}

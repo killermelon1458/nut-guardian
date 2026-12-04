@@ -1,0 +1,31 @@
+{
+  "guarantee": "a reboot on restored utility power does not commit a new shutdown",
+  "initial_commits": 1,
+  "boots": [
+    {
+      "commits_on_healthy_OL": 1,
+      "rules": [
+        "shutdown_deadline"
+      ],
+      "persisted_outage_ms": 27011202,
+      "persisted_committed": true
+    },
+    {
+      "commits_on_healthy_OL": 1,
+      "rules": [
+        "shutdown_deadline"
+      ],
+      "persisted_outage_ms": 27019204,
+      "persisted_committed": true
+    },
+    {
+      "commits_on_healthy_OL": 1,
+      "rules": [
+        "shutdown_deadline"
+      ],
+      "persisted_outage_ms": 27027206,
+      "persisted_committed": true
+    }
+  ],
+  "held": false
+}

@@ -1,0 +1,10 @@
+{
+  "commit": {
+    "record_boot_ms_minus_t0": 11002,
+    "arrival_minus_t0": 11021,
+    "rule": "comms_lost_on_battery"
+  },
+  "expected": "comms_lost_on_battery about 10 s after degradation",
+  "max_status_age_ms": 2003,
+  "held": true
+}

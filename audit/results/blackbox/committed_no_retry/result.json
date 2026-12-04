@@ -1,0 +1,9 @@
+{
+  "guarantee": "a failed or interrupted shutdown request is retried while on battery",
+  "shutdown_dispatches_over_32s_and_restart": 1,
+  "results": [
+    "shutdown unarmed"
+  ],
+  "phase_after_restart": "shutdown_committed",
+  "held": false
+}
