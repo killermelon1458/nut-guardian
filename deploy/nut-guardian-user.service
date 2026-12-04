@@ -1,0 +1,20 @@
+[Unit]
+Description=NUT Guardian UPS monitoring
+After=network.target
+
+[Service]
+Type=exec
+ExecStartPre=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml validate --initial
+ExecStart=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml --state %h/.local/state/nut-guardian --runtime %t/nut-guardian --logs %h/logs/nut_guardian run
+Restart=on-failure
+RestartSec=2s
+RuntimeDirectory=nut-guardian
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+KillMode=control-group
+TimeoutStopSec=3s
+
+[Install]
+WantedBy=default.target

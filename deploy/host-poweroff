@@ -1,0 +1,4 @@
+#!/bin/sh
+# Optional reviewed helper. The dry-run installer does not install this file.
+test "$#" -eq 0 || exit 2
+exec /usr/bin/systemctl --no-block poweroff

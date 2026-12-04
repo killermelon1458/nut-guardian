@@ -1,0 +1,32 @@
+[Unit]
+Description=NUT Guardian UPS monitoring
+After=network.target nut-server.service
+
+[Service]
+Type=exec
+User=nut-guardian
+Group=nut-guardian
+ExecStartPre=/usr/local/libexec/nut-guardian/nut-guardian validate --initial
+ExecStart=/usr/local/libexec/nut-guardian/nut-guardian run
+Restart=on-failure
+RestartSec=2s
+StateDirectory=nut-guardian
+StateDirectoryMode=0700
+RuntimeDirectory=nut-guardian
+RuntimeDirectoryMode=0700
+LogsDirectory=nut-guardian
+LogsDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+KillMode=control-group
+TimeoutStopSec=3s
+
+[Install]
+WantedBy=multi-user.target

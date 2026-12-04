@@ -1,0 +1,186 @@
+# Initial qualification policy. This profile performs no live protective writes.
+server = "127.0.0.1:3493"
+ups = "ups"
+host = "relic"
+poll_ms = 5000
+timeout_ms = 400
+retries = 1
+mode = "dry_run"
+
+[shutdown]
+arm = false
+hook_priority = false
+preparation_secs = 5
+max_deferral_secs = 10
+
+[alarm]
+enabled = false
+
+[trust]
+"battery.charge" = "trusted"
+"battery.voltage" = "advisory"
+"battery.runtime" = "advisory"
+"ups.load" = "advisory"
+"input.voltage" = "advisory"
+
+[logging]
+telemetry = false
+events = true
+text = false
+journal = false
+normal_secs = 60
+abnormal_secs = 5
+rotate_bytes = 131072
+calendar_secs = 86400
+rotate_secs = 0
+retention = "internal"
+max_age_secs = 2592000
+max_files = 3
+max_bytes = 524288
+severity = "warning"
+
+
+[conditions]
+battery = { kind = "power", is = "battery" }
+online = { kind = "power", is = "online" }
+healthy = { kind = "communication", healthy = true }
+unavailable = { kind = "communication", healthy = false }
+last_battery = { kind = "previous_power", is = "battery" }
+communication_for_10 = { kind = "communication_elapsed", seconds = 10 }
+communication_for_15 = { kind = "communication_elapsed", seconds = 15 }
+communication_for_60 = { kind = "communication_elapsed", seconds = 60 }
+offline_on_battery = { kind = "all", of = ["communication_for_10", "last_battery"] }
+outage_notice = { kind = "outage_elapsed", seconds = 5 }
+outage_prep = { kind = "outage_elapsed", seconds = 15 }
+outage_shutdown = { kind = "outage_elapsed", seconds = 30 }
+low_flag = { kind = "flag", flag = "LB" }
+low_on_battery = { kind = "all", of = ["battery", "low_flag"] }
+charge_under_50 = { kind = "numeric", metric = "battery.charge", op = "lt", value = 50 }
+charge_low_on_battery = { kind = "all", of = ["battery", "charge_under_50"] }
+maintenance = { kind = "flag", flag = "RB" }
+overload = { kind = "flag", flag = "OVER" }
+critical_alarm = { kind = "any", of = ["low_flag", "maintenance", "overload"] }
+routine_alarm = { kind = "all", of = ["outage_notice", "no_critical_alarm"] }
+no_critical_alarm = { kind = "not", of = "critical_alarm" }
+
+[actions]
+loss_message = { kind = "log", message = "Utility power lost" }
+restored_message = { kind = "log", message = "Utility power restored" }
+prepare = { kind = "prepare", shutdown_after_secs = 15 }
+graceful = { kind = "shutdown" }
+emergency = { kind = "emergency" }
+cancel = { kind = "cancel" }
+comms_warning = { kind = "log", message = "UPS data unavailable for 15 seconds" }
+comms_failed = { kind = "log", message = "UPS data unavailable for 60 seconds" }
+comms_restored = { kind = "log", message = "Fresh UPS status recovered" }
+replace_battery = { kind = "log", message = "UPS reports battery replacement required" }
+overloaded = { kind = "log", message = "UPS reports overload" }
+mute_routine = { kind = "beeper", request = "mute" }
+enable_critical = { kind = "beeper", request = "enable" }
+restore_beeper = { kind = "beeper", request = "restore" }
+
+[[rules]]
+id = "low_battery"
+when = "low_on_battery"
+recover_when = "online"
+priority = 100
+severity = "critical"
+actions = ["emergency"]
+
+[[rules]]
+id = "charge_below_50"
+when = "charge_low_on_battery"
+recover_when = "online"
+samples = 2
+priority = 90
+severity = "critical"
+actions = ["graceful"]
+
+[[rules]]
+id = "comms_lost_on_battery"
+when = "offline_on_battery"
+recover_when = "healthy"
+priority = 85
+severity = "critical"
+actions = ["graceful"]
+
+[[rules]]
+id = "sustained_outage"
+when = "outage_shutdown"
+recover_when = "online"
+priority = 80
+severity = "critical"
+actions = ["graceful"]
+
+[[rules]]
+id = "prepare_on_battery"
+when = "outage_prep"
+recover_when = "online"
+recovery_samples = 2
+priority = 70
+severity = "warning"
+actions = ["prepare"]
+
+[[rules]]
+id = "utility_lost"
+when = "outage_notice"
+recover_when = "online"
+recovery_samples = 2
+priority = 60
+severity = "warning"
+actions = ["loss_message"]
+recovery_actions = ["restored_message"]
+
+[[rules]]
+id = "confirm_online"
+when = "online"
+samples = 2
+priority = 50
+actions = ["cancel"]
+
+[[rules]]
+id = "communication_degraded"
+when = "communication_for_15"
+recover_when = "healthy"
+priority = 40
+severity = "warning"
+actions = ["comms_warning"]
+recovery_actions = ["comms_restored"]
+
+[[rules]]
+id = "communication_failed"
+when = "communication_for_60"
+recover_when = "healthy"
+priority = 40
+severity = "critical"
+actions = ["comms_failed"]
+
+[[rules]]
+id = "replace_battery"
+when = "maintenance"
+severity = "warning"
+actions = ["replace_battery"]
+
+[[rules]]
+id = "overload"
+when = "overload"
+severity = "critical"
+actions = ["overloaded"]
+
+# Illustrative only. Change alarm.enabled to true to exercise these rules in
+# simulation. Hardware commands require a separately qualified live mode.
+[[rules]]
+id = "routine_alarm"
+when = "routine_alarm"
+recover_when = "online"
+recovery_samples = 2
+priority = 10
+actions = ["mute_routine"]
+recovery_actions = ["restore_beeper"]
+
+[[rules]]
+id = "critical_alarm"
+when = "critical_alarm"
+priority = 1000
+severity = "critical"
+actions = ["enable_critical"]

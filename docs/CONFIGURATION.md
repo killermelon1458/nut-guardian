@@ -1,0 +1,73 @@
+# Configuration reference
+
+Use a complete TOML file. Unknown fields, invalid references, cycles,
+unsupported modes, unsafe command arguments and conflicting controls within a
+single action sequence fail validation. Configuration files contain paths and
+policy. Store credentials separately.
+
+| Scope | Fields |
+| --- | --- |
+| Top level | `server` numeric socket address including port, `ups`, `host`, `poll_ms`, `timeout_ms`, `retries` (0–2), `mode` |
+| `shutdown` | `arm`, `hook_priority`, `preparation_secs`, `max_deferral_secs` (≤120 s) |
+| `trust` | Per NUT metric `trusted`, `advisory` or `ignored`. Unlisted metrics are advisory |
+| `alarm` | `enabled`, `credentials`, `allow_disable`, `attempts`, `backoff_secs`, `reconcile_secs`, `notify` |
+| `recovery` | `stability_secs`, `interval_secs`, `attempts`, `window_secs`, `observe_secs`, `reset_secs`, `lockout`, `release_secs`, `notify` |
+| `workloads.NAME` | Complete recovery override for a shared workload key |
+| `logging` | `telemetry`, `events`, `text`, `journal`, `severity`, `sampling`, `change_thresholds`, `normal_secs`, `abnormal_secs`, `rotate_bytes`, `rotate_secs`, `calendar_secs`, `external_rotation`, `retention`, `max_age_secs`, `max_files`, `max_bytes`, `buffer_bytes`, `flush_secs` |
+
+Named conditions in `[conditions]`:
+
+| Kind | Fields |
+| --- | --- |
+| `all`, `any`, `not` | `of` name list for the first two, one name for `not` |
+| `numeric` | `metric`, `op` (`lt`, `le`, `gt`, `ge`, `eq`, `ne`), `value` |
+| `flag` | `flag`, `present` (default true) |
+| `power`, `previous_power` | `is` (`online` or `battery`) |
+| `communication` | `healthy` boolean |
+| `communication_elapsed`, `outage_elapsed` | `seconds` from the first detected observation |
+| `shutdown_clear` | No additional fields |
+
+Comparisons with missing, malformed or stale numeric readings return unknown.
+Known decisive branches can resolve a composite condition. Otherwise unknown
+propagates. Unknown resets consecutive samples and continuous rule gates and
+cannot trigger recovery. Only explicitly trusted numeric conditions may drive
+protective or beeper actions. Fresh NUT replies with missing or contradictory
+power status are classified as degraded. The collector timestamps transport
+snapshots. NUT does not expose a per-variable USB sampling timestamp.
+
+A `[[rules]]` entry uses `id`, `when`, an optional `recover_when`,
+`duration_secs`, `samples`, `recovery_secs`, `recovery_samples`,
+`priority`, `severity`, `latch`, `cooldown_secs`, `max_runs`, `actions`
+and `recovery_actions`. Activation and recovery have separate gates. A
+separate recovery threshold implements hysteresis. The default recovery
+condition is the logical inverse of activation, with unknown preserved.
+Latched rules require manual release before normal recovery qualification.
+Notifications can repeat per active rule with cooldown and a finite run
+count. Rules containing protective actions execute once per activation.
+
+| Action kind | Fields |
+| --- | --- |
+| `log` | `message` written to enabled audit outputs |
+| `notify` | `command`, `retries`, `template` |
+| `exec` | `command` |
+| `mitigate`, `recover` | `hook` |
+| `prepare` | optional `hooks` list and `shutdown_after_secs` |
+| `shutdown`, `emergency`, `cancel` | no additional fields |
+| `beeper` | `request` of `enable`, `disable`, `mute` or `restore` |
+
+Commands use `argv` (absolute executable plus arguments), `timeout_ms`,
+optional `cwd`, literal `env` map and optional matching `uid` and `gid`.
+Hook definitions additionally use `workload`, `critical`, `order`,
+`parallel_group` and `failure` (`continue` or `stop_group`).
+The executor uses an explicit environment and receives context via stdin.
+
+Logging sampling policies are `interval`, `change` (changes in raw
+telemetry, rate limited), `abnormal`, `event_only` and `disabled`.
+`calendar_secs = 86400` uses UTC day boundaries. Elapsed rotation uses time
+since the active file was opened. External rotation reopens replaced inodes.
+In `change` mode, a nonempty `change_thresholds` map selects metric-specific
+minimum absolute deltas. Status, availability and selected metric validity
+changes also count. Internal retention limits each archive stream by
+age, count or bytes at rotation.
+Active files remain outside the archive budget. Disable telemetry entirely
+using `telemetry = false`. Routine telemetry is buffered and uses no fsync.
