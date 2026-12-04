@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 MAX_CONTEXT = 128 * 1024
 EMAIL_KEYS = ("OBTUSE_SMTP_SERVER", "OBTUSE_SMTP_PORT", "OBTUSE_EMAIL_USERNAME",
               "OBTUSE_EMAIL_PASSWORD", "OBTUSE_EMAIL_DEFAULT_RECIPIENT")
+RECIPIENT_ENV = re.compile(r"(?:OBTUSE_EMAIL_[A-Z0-9_]*RECIPIENT|NOTIFY_[A-Z0-9_]+_EMAIL_ADDRESS)")
 PUSH_KEYS = ("NOTIFY_PUSHOVER_APP_TOKEN", "NOTIFY_PUSHOVER_MALACHI_USER_KEY")
 LINE = re.compile(r"""(?:export\s+)?([A-Z][A-Z_0-9]*)\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#]+))\s*(?:\#.*)?""")
 
@@ -52,12 +53,12 @@ def credentials(path, keys):
     return result
 
 
-def source_email_environment(path, simulated_decision):
+def source_email_environment(path, simulated_decision, recipient_env):
     # Bash reads the already validated file descriptor. Standard input still
     # carries Guardian's event. Shell and library output must stay private.
     descriptor = open_private(path)
     os.set_inheritable(descriptor, True)
-    fields = " ".join(f'"${{{key}:?}}"' for key in EMAIL_KEYS)
+    fields = " ".join(f'"${{{key}:?}}"' for key in email_keys(recipient_env))
     os.execve("/bin/bash", [
         "/bin/bash", "--noprofile", "--norc", "-c",
         'exec 2>/dev/null; source "$1" >/dev/null || exit 1; '
@@ -66,6 +67,7 @@ def source_email_environment(path, simulated_decision):
         'shift; adapter=$1; shift; exec -c /usr/bin/python3 "$adapter" email --email-descriptor 3 "$@"',
         "guardian-email", f"/dev/fd/{descriptor}", str(Path(__file__).resolve()),
         *(["--simulated-decision"] if simulated_decision else []),
+        *(["--recipient-env", recipient_env] if recipient_env else []),
     ], {"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
 
 
@@ -78,7 +80,11 @@ def message(payload):
     return title, body, event["severity"]
 
 
-def deliver(channel, values, payload):
+def email_keys(recipient_env):
+    return (*EMAIL_KEYS[:-1], recipient_env or EMAIL_KEYS[-1])
+
+
+def deliver(channel, values, payload, recipient_env=None):
     title, body, severity = message(payload)
     if channel == "email":
         os.environ["PYTHON_EMAIL_NOTIFY_ENABLE_LOGGING"] = "0"
@@ -87,7 +93,9 @@ def deliver(channel, values, payload):
             from python_email_notify import EmailSender
             sender = EmailSender(smtp_server=values[EMAIL_KEYS[0]], port=int(values[EMAIL_KEYS[1]]),
                                  login=values[EMAIL_KEYS[2]], password=values[EMAIL_KEYS[3]],
-                                 default_recipient=values[EMAIL_KEYS[4]])
+                                 default_recipient=values.get(EMAIL_KEYS[4]))
+            if recipient_env:
+                return bool(sender.sendEmail(title, body, recipient=values[recipient_env]))
             return bool(sender.sendEmail(title, body))
     priority = 1 if severity == "critical" else 0
     data = urlencode({"token": values[PUSH_KEYS[0]], "user": values[PUSH_KEYS[1]],
@@ -103,15 +111,19 @@ def main():
     sources.add_argument("--credentials", type=Path)
     sources.add_argument("--shell-env", type=Path, help="source the trusted email export file")
     sources.add_argument("--email-descriptor", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--recipient-env", help="email recipient variable in the trusted Bash export file")
     parser.add_argument("--simulated-decision", action="store_true",
                         help="label the current simulated shutdown decision")
     args = parser.parse_args()
     try:
+        if args.recipient_env and (args.channel != "email" or args.credentials
+                                   or not RECIPIENT_ENV.fullmatch(args.recipient_env)):
+            return 1
         if args.shell_env or args.email_descriptor is not None:
             if args.channel != "email":
                 return 1
             if args.shell_env:
-                source_email_environment(args.shell_env, args.simulated_decision)
+                source_email_environment(args.shell_env, args.simulated_decision, args.recipient_env)
         raw = sys.stdin.buffer.read(MAX_CONTEXT + 1)
         if len(raw) > MAX_CONTEXT:
             return 1
@@ -129,10 +141,10 @@ def main():
             if (len(fields) != len(EMAIL_KEYS) + 1 or fields[-1]
                     or any(not value for value in fields[:-1])):
                 return 1
-            values = dict(zip(EMAIL_KEYS, (field.decode() for field in fields[:-1])))
+            values = dict(zip(email_keys(args.recipient_env), (field.decode() for field in fields[:-1])))
         else:
             values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
-        return 0 if deliver(args.channel, values, payload) else 1
+        return 0 if deliver(args.channel, values, payload, args.recipient_env) else 1
     except Exception:
         # A provider response can contain request details. Emit no credentials or transport payload.
         return 1

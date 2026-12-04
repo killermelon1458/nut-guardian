@@ -11,7 +11,7 @@ masked and the shutdown broker is absent.
 | Channel | Existing file | Runtime loading |
 | --- | --- | --- |
 | Pushover | `/home/obtuse/.config/agent-notify/config.json` | Guardian's `notify.py` reads the `pushover.token` and `pushover.user` JSON keys and submits Guardian's own title, message and priority. Agent Notify's hooks, watcher and deduplication are independent. |
-| PythonEmailNotify | `/home/obtuse/.config/obtuse/env` | Guardian's `notify.py email --shell-env` validates a private regular file owned by its runtime UID and sources it with noninteractive Bash. Only the five SMTP values pass to the notification process through an anonymous pipe. The system-installed PythonEmailNotify uses the established default recipient. |
+| PythonEmailNotify | `/home/obtuse/.config/obtuse/env` | Guardian's `notify.py email --shell-env` validates a private regular file owned by its runtime UID and sources it with noninteractive Bash. Only the four SMTP connection values and Guardian’s selected recipient pass through an anonymous pipe. The adapter passes that address to the system-installed PythonEmailNotify with the explicit `recipient=` argument. |
 
 The authoritative Obtuse conventions specify Bash `export` syntax with LF
 line endings. The file is a trusted Bash input and remains in its original
@@ -23,13 +23,22 @@ export OBTUSE_SMTP_SERVER="smtp.example.invalid"
 export OBTUSE_SMTP_PORT=587
 export OBTUSE_EMAIL_USERNAME="alerts@example.invalid"
 export OBTUSE_EMAIL_PASSWORD='fictional password'
-export OBTUSE_EMAIL_DEFAULT_RECIPIENT="operator@example.invalid"
+export OBTUSE_EMAIL_DEFAULT_RECIPIENT="relay@example.invalid"
+export NOTIFY_GUARDIAN_EMAIL_ADDRESS="operator@example.invalid"
 ```
+
+Guardian's email actions specify `--recipient-env NOTIFY_GUARDIAN_EMAIL_ADDRESS`.
+`NOTIFY_PUSHOVER_EMAIL_ADDRESS` is the existing email-to-Pushover relay
+address. `NOTIFY_REGULAR_EMAIL_ADDRESS` is the existing general-purpose
+mail recipient. `OBTUSE_EMAIL_DEFAULT_RECIPIENT` matches the relay and is
+passed as the default by existing callers that use it. Guardian selects its
+own recipient per message. An absent selected variable fails the adapter
+without falling back to the relay.
 
 The adapter suppresses loader and library output. It does not put secrets
 in argv, Guardian's configuration, logs, or Git. It uses the SMTP library's
-STARTTLS and the Pushover HTTPS API. The shared files were left in place
-with their original ownership, permissions and contents.
+STARTTLS and the Pushover HTTPS API. The shared files stayed in place with their original ownership and permissions.
+The only credential-file change was appending the dedicated recipient export.
 
 ## Events and limits
 
@@ -62,10 +71,11 @@ changing the audited binary. [Reproduction and observed output](evidence/notific
 
 ## Qualification and future test commands
 
-On 2026-12-04, one designated `notification_test` was accepted by each
+During initial activation on 2026-12-04, one designated `notification_test` was accepted by each
 provider through the installed Guardian CLI in transient user units
 running as `obtuse` with NoNewPrivileges. Device and inbox receipt
-await operator confirmation. No actual UPS fault or power action was
+were independently reviewed by the owner, who found that the global email
+default pointed to the Pushover relay. No actual UPS fault or power action was
 induced. Guardian restarted at 11:12:19 CST through the repository
 installer with the original release binary preserved. The before profile
 is `~/.config/nut-guardian/guardian.toml.pre-live-notifications.20261204T111218`.
@@ -96,3 +106,10 @@ runtime files itself and refuses a profile with pre-existing notification
 or hook configuration. The installer preserves the currently installed
 operator configuration. For rollback, copy the above operator backup into
 place with mode 0600 and restart only the Guardian user service.
+
+On 2026-12-04 at 11:25:26 CST, Guardian restarted with the dedicated Gmail
+recipient selected for all 11 email actions. SMTP accepted one email-only
+test through the installed Guardian CLI. Inbox receipt remains for the
+owner to confirm. This change sent no Pushover test and preserved existing
+event rules and budgets. The operator rollback copy is
+`~/.config/nut-guardian/guardian.toml.pre-independent-email.20261204T112524`.

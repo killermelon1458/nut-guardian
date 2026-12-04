@@ -28,7 +28,8 @@ configuration change or Guardian service restart is required for this test.
 
 On Obtuse, use the configured `email_test` action. It sources the existing
 trusted Bash export file through the Guardian adapter and uses the installed
-PythonEmailNotify library and its global default recipient.
+PythonEmailNotify library. Guardian passes the
+`NOTIFY_GUARDIAN_EMAIL_ADDRESS` value as the explicit recipient.
 
 ```sh
 "$app" --config "$cfg" notify-test email_test

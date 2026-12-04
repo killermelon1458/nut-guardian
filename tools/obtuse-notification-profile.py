@@ -8,7 +8,8 @@ import tomllib
 
 CHANNELS = {
     "pushover": ("--credentials", "/home/obtuse/.config/agent-notify/config.json"),
-    "email": ("--shell-env", "/home/obtuse/.config/obtuse/env"),
+    "email": ("--shell-env", "/home/obtuse/.config/obtuse/env",
+              "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"),
 }
 TARGETS = {
     "utility_lost": ("utility_lost", "utility_restored"),

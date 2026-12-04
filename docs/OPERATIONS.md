@@ -78,7 +78,7 @@ Example Obtuse email action (create or edit as part of a full TOML file):
 kind = "notify"
 retries = 1
 template = "{host} / {ups} / {rule} / {severity}\n{snapshot}"
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env"], timeout_ms = 10000 }
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 10000 }
 ```
 
 PythonEmailNotify is optional. Generic profiles may use literal assignments.
