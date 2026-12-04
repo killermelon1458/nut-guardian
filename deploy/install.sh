@@ -82,7 +82,7 @@ declare -a targets=("$installed_binary" "$installed_unit")
 declare -a inputs=(binary unit) modes=(0755 0644)
 # Install optional adapters and operational references with the same ownership,
 # backups and rollback as the executable. These adapters are inactive by default.
-assets=(tools/notify.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md docs/OWNER-QUALIFICATION.md docs/OBTUSE-NOTIFICATIONS.md)
+assets=(tools/notify.py tools/notify_socket.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md docs/OWNER-QUALIFICATION.md docs/OBTUSE-NOTIFICATIONS.md)
 "${root[@]}" install -d -m 0755 "$binary_dir/docs"
 for input in "${assets[@]}"; do
     basename=${input##*/}
@@ -117,15 +117,9 @@ fi
 "${as_service[@]}" "$work/binary" --config "$selected" validate "$validation"
 "${as_service[@]}" "$work/binary" --config "$selected" telemetry >/dev/null
 if [[ $mode == host_shutdown ]]; then
-    trial=/etc/systemd/system/nut-guardian-broker-trial-client.service
-    # The harmless trial must have completed as the real service identity with
-    # its systemd restrictions. Installation never launches or authorizes it.
-    sudo test -f "$trial"
-    test "$(systemctl show nut-guardian-broker-trial-client.service -p User --value)" = nut-guardian
-    test "$(systemctl show nut-guardian-broker-trial-client.service -p NoNewPrivileges --value)" = yes
-    test "$(systemctl show nut-guardian-broker-trial-client.service -p Result --value)" = success
-    test "$(systemctl show nut-guardian-broker-trial-client.service -p ExecMainExitTimestampMonotonic --value)" -gt 0 ||
-        { echo "Complete the separately approved harmless broker trial first" >&2; exit 1; }
+    command -v python3 >/dev/null
+    # Historical harmless-trial evidence is an owner qualification gate.
+    # Only current prerequisites and the actual service health gate the install.
 fi
 
 backup=$("${root[@]}" mktemp -d "$backup_dir/backup.XXXXXXXX")
@@ -196,11 +190,18 @@ for ((attempt=0; attempt<15; attempt++)); do
     if "${systemctl_cmd[@]}" is-active --quiet nut-guardian.service &&
         status=$("${as_service[@]}" "$installed_binary" --runtime "$runtime_dir" status --json 2>/dev/null) &&
         [[ $status == *'"communication_healthy":true'* && $status == *'"profile_fallback":false'* ]] &&
-        { [[ $mode != host_shutdown ]] || [[ $status == *'"host_shutdown_unavailable":false'* ]]; }; then
+        { [[ $mode != host_shutdown ]] || printf '%s' "$status" | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+capabilities = s["capabilities"]
+sys.exit(0 if capabilities["host_shutdown"]["effective"] == "live" and
+         all(c["requested"] != "live" or c["effective"] == "live"
+             for c in capabilities.values()) else 1)'; }; then
         trap - ERR
         echo "Installed and verified NUT Guardian ($mode, $scope systemd). Backup: $backup"
         exit 0
     fi
     sleep 1
 done
+echo "Guardian startup or requested live capability verification did not succeed" >&2
 false

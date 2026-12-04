@@ -1,6 +1,6 @@
 use crate::{
     broker,
-    config::{Config, Execution},
+    config::{Config, Execution, NotificationChannel},
     execute, runtime,
 };
 use serde::Serialize;
@@ -141,29 +141,28 @@ impl Health {
                     if wanted.exec == Execution::Live {
                         results.push(("exec", Ok(())));
                     }
-                    for (name, mode) in [
-                        ("notifications", wanted.notifications),
-                        ("pushover", wanted.pushover),
-                        ("email", wanted.email),
+                    for (channel, mode) in [
+                        (NotificationChannel::Generic, wanted.notifications),
+                        (NotificationChannel::Pushover, wanted.pushover),
+                        (NotificationChannel::Email, wanted.email),
                     ] {
                         if mode == Execution::Live {
-                            let needs_containment = wanted.host_shutdown == Execution::Live
+                            let is_system = wanted.host_shutdown == Execution::Live
                                 && broker::dedicated_uid() == Some(nix::unistd::geteuid().as_raw());
-                            results.push((
-                                name,
-                                (!needs_containment || execute::containment_available())
-                                    .then_some(())
-                                    .ok_or_else(|| {
-                                        "authorized service requires adapter containment".into()
-                                    }),
-                            ));
+                            let result = if is_system {
+                                crate::notifier::submit(channel, None, 1500)
+                                    .map_err(|(error, _)| error.into())
+                            } else {
+                                Ok(())
+                            };
+                            results.push((channel.name(), result));
                         }
                     }
                     let failed = results.iter().any(|(_, result)| result.is_err());
                     if send.send(results).is_err() {
                         return;
                     }
-                    thread::sleep(Duration::from_secs(if failed { backoff } else { 5 }));
+                    thread::sleep(Duration::from_secs(if failed { backoff } else { 60 }));
                     backoff = if failed { (backoff * 2).min(30) } else { 1 };
                 }
             })?;

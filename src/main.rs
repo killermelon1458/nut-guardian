@@ -3,6 +3,7 @@ mod config;
 mod execute;
 mod health;
 mod logging;
+mod notifier;
 mod nut;
 mod policy;
 mod runtime;

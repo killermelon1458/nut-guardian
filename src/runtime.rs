@@ -3,7 +3,7 @@ use crate::execute::{self, Job, Workers};
 use crate::health::Health;
 use crate::logging::{self, Logger};
 use crate::nut::{self, Client, Sample};
-use crate::policy::{Clock, EffectKind, Engine, Phase, State};
+use crate::policy::{Clock, Effect, EffectKind, Engine, PendingNotification, Phase, State};
 use crate::store::{self, Store};
 use nix::fcntl::{Flock, FlockArg};
 use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
@@ -308,6 +308,23 @@ pub fn run_with_warning(
     let mut client = client(&config);
     let mut last_state = Vec::new();
     let mut action_failures: BTreeMap<String, Value> = BTreeMap::new();
+    engine.state.notifications.retain(|id, item| {
+        if item.in_flight {
+            audit(
+                &mut logger,
+                notification_record(
+                    "notification_uncertain",
+                    id,
+                    &item.pick,
+                    "service restarted before provider receipt; no automatic duplicate",
+                ),
+                timestamp,
+            );
+            false
+        } else {
+            true
+        }
+    });
     let mut held_recovery: BTreeMap<String, (u64, Job)> = BTreeMap::new();
     let watchdog = Watchdog::new();
     let mut last_error = None;
@@ -337,7 +354,12 @@ pub fn run_with_warning(
                 &mut audit_records,
             );
         }
+        let mut early_notifications = Vec::new();
         for effect in retry.effects {
+            if matches!(effect.kind, EffectKind::Notify) {
+                early_notifications.push(effect);
+                continue;
+            }
             dispatch(
                 &config,
                 &workers,
@@ -418,6 +440,7 @@ pub fn run_with_warning(
         }
         let mut alarm_alerts = Vec::new();
         while let Ok(receipt) = workers.receipts.try_recv() {
+            engine.state.notifications.remove(&receipt.id);
             let failed = matches!(
                 receipt.outcome,
                 crate::policy::Outcome::Failed | crate::policy::Outcome::Uncertain
@@ -485,6 +508,7 @@ pub fn run_with_warning(
         } else {
             engine.advance_shutdown(now.boot_ms)
         };
+        decision.effects.extend(early_notifications);
         for pick in alarm_alerts {
             engine.notify_actions(&config.alarm.notify, &pick, now.boot_ms, &mut decision);
         }
@@ -538,6 +562,21 @@ pub fn run_with_warning(
         } else {
             Arc::new(effect_context(&config, &engine.state, &current, now))
         };
+        decision.effects.retain(|effect| {
+            if matches!(effect.kind, EffectKind::Notify) {
+                queue_notification(
+                    &config,
+                    &mut engine.state,
+                    effect,
+                    &context,
+                    now.boot_ms,
+                    &mut audit_records,
+                );
+                false
+            } else {
+                true
+            }
+        });
         // Record attempted shutdown on boot-local tmpfs before hand-off. The
         // durable mailbox never synchronizes on this thread.
         persist_checkpoint(
@@ -596,6 +635,41 @@ pub fn run_with_warning(
             }
             true
         });
+        let jobs =
+            pending_notifications(&config, &mut engine.state, now.boot_ms, &mut audit_records);
+        if !jobs.is_empty() {
+            persist_checkpoint(
+                &mut engine.state,
+                &checkpoint,
+                &journal,
+                &store,
+                &mut last_state,
+                &mut audit_records,
+            );
+        }
+        for job in jobs {
+            let id = job.effect.id.clone();
+            if let Err(job) = workers.dispatch(job) {
+                if let Some(item) = engine.state.notifications.get_mut(&id) {
+                    item.in_flight = false;
+                    item.retry_after_ms = now.boot_ms.saturating_add(5000);
+                }
+                audit_records.push(notification_record(
+                    "notification_deferred",
+                    &id,
+                    &job.effect.pick,
+                    "provider queue unavailable; retained until deadline",
+                ));
+            } else {
+                let pick = &engine.state.notifications[&id].pick;
+                audit_records.push(notification_record(
+                    "notification_dispatched",
+                    &id,
+                    pick,
+                    "handed to provider worker",
+                ));
+            }
+        }
         let has_event = !audit_records.is_empty();
         for record in audit_records {
             audit(&mut logger, record, now);
@@ -663,6 +737,123 @@ pub fn run_with_warning(
         watchdog.send("WATCHDOG=1");
         thread::sleep(wait.min(watchdog.interval));
     }
+}
+
+fn notification_record(event: &str, id: &str, pick: &crate::policy::Pick, detail: &str) -> Value {
+    json!({"event":event,"action_id":id,"incident":pick.incident,"rule":pick.rule,
+        "action":pick.action,"severity":pick.severity,"detail":detail})
+}
+
+fn queue_notification(
+    config: &Config,
+    state: &mut State,
+    effect: &Effect,
+    context: &Value,
+    now: u64,
+    records: &mut Vec<Value>,
+) {
+    let pick = &effect.pick;
+    if config.notification_mode(&pick.action) != Execution::Live {
+        records.push(notification_record(
+            "notification_inactive",
+            &effect.id,
+            pick,
+            "provider is disabled or simulated",
+        ));
+        return;
+    }
+    if state.notifications.values().any(|item| {
+        item.pick.incident == pick.incident
+            && item.pick.rule == pick.rule
+            && item.pick.action == pick.action
+            && item.pick.severity == pick.severity
+    }) {
+        records.push(notification_record(
+            "notification_coalesced",
+            &effect.id,
+            pick,
+            "matching pending delivery",
+        ));
+        return;
+    }
+    if state.notifications.len() >= 64 {
+        let displaced = if pick.severity == Severity::Critical {
+            state
+                .notifications
+                .iter()
+                .find(|(_, item)| !item.in_flight && item.pick.severity != Severity::Critical)
+                .map(|(id, _)| id.clone())
+        } else {
+            None
+        };
+        if let Some(id) = displaced {
+            let item = state.notifications.remove(&id).unwrap();
+            records.push(notification_record(
+                "notification_rejected",
+                &id,
+                &item.pick,
+                "outbox capacity reserved for a critical alert",
+            ));
+        } else {
+            records.push(notification_record(
+                "notification_rejected",
+                &effect.id,
+                pick,
+                "bounded outbox full",
+            ));
+            return;
+        }
+    }
+    state.notifications.insert(
+        effect.id.clone(),
+        PendingNotification {
+            pick: pick.clone(),
+            context: context.clone(),
+            expires_ms: now.saturating_add(300_000),
+            retry_after_ms: 0,
+            in_flight: false,
+        },
+    );
+}
+
+fn pending_notifications(
+    config: &Config,
+    state: &mut State,
+    now: u64,
+    records: &mut Vec<Value>,
+) -> Vec<Job> {
+    state.notifications.retain(|id, item| {
+        if item.in_flight {
+            return true;
+        }
+        let stale = now >= item.expires_ms
+            || config.notification_mode(&item.pick.action) != Execution::Live;
+        if stale {
+            records.push(notification_record(
+                "notification_expired",
+                id,
+                &item.pick,
+                "deadline elapsed or capability disabled",
+            ));
+        }
+        !stale
+    });
+    let mut jobs = Vec::new();
+    for (id, item) in &mut state.notifications {
+        if !item.in_flight && now >= item.retry_after_ms {
+            item.in_flight = true;
+            jobs.push(Job {
+                effect: Effect {
+                    id: id.clone(),
+                    pick: item.pick.clone(),
+                    kind: EffectKind::Notify,
+                },
+                context: Arc::new(item.context.clone()),
+            });
+        }
+    }
+    jobs.sort_by_key(|job| job.effect.pick.severity != Severity::Critical);
+    jobs
 }
 
 fn persist_checkpoint(

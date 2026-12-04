@@ -1,4 +1,6 @@
-use crate::config::{Action, Command, Config, Execution, HookFailure, Mode, Severity};
+use crate::config::{
+    Action, Command, Config, Execution, HookFailure, Mode, NotificationChannel, Severity,
+};
 use crate::nut::Client;
 use crate::policy::{Effect, EffectKind, Outcome, Pick, Receipt};
 use nix::fcntl::{fcntl, FcntlArg, OFlag};
@@ -32,8 +34,8 @@ pub struct Job {
 type HookLocks = BTreeMap<String, Mutex<()>>;
 
 pub struct Workers {
-    side: SyncSender<Job>,
-    urgent: SyncSender<Job>,
+    alert_lanes: [[Option<SyncSender<Job>>; 2]; 3],
+    config: Arc<Config>,
     commands: SyncSender<Job>,
     hooks: HookPool,
     shutdown: SyncSender<Job>,
@@ -67,8 +69,31 @@ impl Workers {
                 inhibit,
             )
         };
-        let side = make("notifications", 16, None)?;
-        let urgent = make("critical-alerts", 8, None)?;
+        let profile = config.effective_profile();
+        let mut alert_lanes = std::array::from_fn(|_| [None, None]);
+        for (index, (name, mode)) in [
+            ("pushover", profile.pushover),
+            ("email", profile.email),
+            ("generic", profile.notifications),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if mode == Execution::Disabled {
+                continue;
+            }
+            for (priority, queue) in alert_lanes[index].iter_mut().enumerate() {
+                *queue = Some(worker_parallel(
+                    &format!("{name}-alert-{priority}"),
+                    if priority == 0 { 16 } else { 8 },
+                    if index == 2 { 2 } else { 1 },
+                    config.clone(),
+                    result.clone(),
+                    locks.clone(),
+                    None,
+                )?);
+            }
+        }
         let commands = make("commands", 8, None)?;
         let hooks = HookPool::new(
             config.clone(),
@@ -98,8 +123,8 @@ impl Workers {
         let preparation = make("preparation", 2, Some(abort_preparation.clone()))?;
         let alarm = make("alarm", 2, None)?;
         Ok(Self {
-            side,
-            urgent,
+            alert_lanes,
+            config,
             commands,
             hooks,
             shutdown,
@@ -119,8 +144,18 @@ impl Workers {
             EffectKind::Shutdown { .. } => &self.shutdown,
             EffectKind::Preparation { .. } => &self.preparation,
             EffectKind::Beeper(_) => &self.alarm,
-            EffectKind::Notify if job.effect.pick.severity == Severity::Critical => &self.urgent,
-            _ => &self.side,
+            EffectKind::Notify => {
+                let index = match self.config.notification_channel(&job.effect.pick.action) {
+                    NotificationChannel::Pushover => 0,
+                    NotificationChannel::Email => 1,
+                    NotificationChannel::Generic => 2,
+                };
+                let priority = usize::from(job.effect.pick.severity == Severity::Critical);
+                let Some(sender) = &self.alert_lanes[index][priority] else {
+                    return Err(Box::new(job));
+                };
+                sender
+            }
         };
         sender.try_send(job).map_err(|err| {
             Box::new(match err {
@@ -288,45 +323,71 @@ fn worker(
     locks: Arc<HookLocks>,
     inhibit: Option<Arc<AtomicBool>>,
 ) -> io::Result<SyncSender<Job>> {
+    worker_parallel(name, capacity, 1, config, results, locks, inhibit)
+}
+
+fn worker_parallel(
+    name: &str,
+    capacity: usize,
+    parallel: usize,
+    config: Arc<Config>,
+    results: SyncSender<Receipt>,
+    locks: Arc<HookLocks>,
+    inhibit: Option<Arc<AtomicBool>>,
+) -> io::Result<SyncSender<Job>> {
     let (send, receive) = mpsc::sync_channel::<Job>(capacity);
-    thread::Builder::new()
-        .name(name.into())
-        .stack_size(256 * 1024)
-        .spawn(move || {
-            let mut last_exec: Option<Instant> = None;
-            while let Ok(job) = receive.recv() {
-                if config.effective_profile().exec == Execution::Live
-                    && matches!(job.effect.kind, EffectKind::Exec)
-                {
-                    if let Some(previous) = last_exec {
-                        thread::sleep(
-                            Duration::from_millis(config.exec_min_interval_ms)
-                                .saturating_sub(previous.elapsed()),
-                        );
+    let receive = Arc::new(Mutex::new(receive));
+    for index in 0..parallel {
+        let (receive, config, results, locks, inhibit) = (
+            receive.clone(),
+            config.clone(),
+            results.clone(),
+            locks.clone(),
+            inhibit.clone(),
+        );
+        thread::Builder::new()
+            .name(format!("{name}-{index}"))
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let mut last_exec: Option<Instant> = None;
+                loop {
+                    let next = receive.lock().unwrap().recv();
+                    let Ok(job) = next else {
+                        return;
+                    };
+                    if config.effective_profile().exec == Execution::Live
+                        && matches!(job.effect.kind, EffectKind::Exec)
+                    {
+                        if let Some(previous) = last_exec {
+                            thread::sleep(
+                                Duration::from_millis(config.exec_min_interval_ms)
+                                    .saturating_sub(previous.elapsed()),
+                            );
+                        }
+                        last_exec = Some(Instant::now());
                     }
-                    last_exec = Some(Instant::now());
-                }
-                if let EffectKind::Preparation { hooks, deadline_ms } = &job.effect.kind {
-                    preparation(
-                        &config,
-                        &job,
-                        hooks,
-                        *deadline_ms,
-                        inhibit.as_deref(),
-                        &locks,
-                        |receipt| {
-                            let _ = results.send(receipt);
-                        },
-                    );
-                } else {
-                    for receipt in run(&config, job, inhibit.as_deref(), &locks) {
-                        if results.send(receipt).is_err() {
-                            return;
+                    if let EffectKind::Preparation { hooks, deadline_ms } = &job.effect.kind {
+                        preparation(
+                            &config,
+                            &job,
+                            hooks,
+                            *deadline_ms,
+                            inhibit.as_deref(),
+                            &locks,
+                            |receipt| {
+                                let _ = results.send(receipt);
+                            },
+                        );
+                    } else {
+                        for receipt in run(&config, job, inhibit.as_deref(), &locks) {
+                            if results.send(receipt).is_err() {
+                                return;
+                            }
                         }
                     }
                 }
-            }
-        })?;
+            })?;
+    }
     Ok(send)
 }
 
@@ -871,16 +932,12 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
         let result = if config.effective_profile().host_shutdown == Execution::Live
             && crate::broker::dedicated_uid() == Some(geteuid().as_raw())
         {
-            contained(
-                command,
-                &format!("notify-{}", job.effect.pick.action),
-                &payload,
-                false,
-                crate::runtime::clock()
-                    .boot_ms
-                    .saturating_add(command.timeout_ms),
-                None,
-            )
+            let channel = config.notification_channel(&pick.action);
+            match crate::notifier::submit(channel, Some(&payload), command.timeout_ms) {
+                Ok(()) => (Outcome::Changed, "system notifier accepted message"),
+                Err((detail, true)) => (Outcome::Uncertain, detail),
+                Err((detail, false)) => (Outcome::Failed, detail),
+            }
         } else {
             execute(command, &payload, false, None, None)
         };
@@ -1100,6 +1157,9 @@ fn execute(
 }
 
 pub fn test_notification(config: &Config, action: String) -> Result<(), String> {
+    if config.notification_mode(&action) != Execution::Live {
+        return Err("notification channel is disabled or simulated".into());
+    }
     let pick = Pick {
         incident: "manual-test".into(),
         rule: "notification_test".into(),
@@ -1139,6 +1199,17 @@ pub fn validate_host_deployment(config: &Config) -> Result<(), String> {
         return Err("host deployment requires explicitly armed host shutdown".into());
     }
     validate_live_paths(config)?;
+    let profile = config.effective_profile();
+    for (channel, mode) in [
+        (NotificationChannel::Pushover, profile.pushover),
+        (NotificationChannel::Email, profile.email),
+        (NotificationChannel::Generic, profile.notifications),
+    ] {
+        if mode == Execution::Live {
+            crate::notifier::submit(channel, None, 3000)
+                .map_err(|(error, _)| format!("{} notifier preflight: {error}", channel.name()))?;
+        }
+    }
     Ok(())
 }
 

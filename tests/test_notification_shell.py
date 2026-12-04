@@ -1,5 +1,6 @@
 """Exercise the adapter with a fictional Bash export file and mock mailer."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -62,3 +63,42 @@ echo 'fake loader output must not escape'
                      "--recipient-env", variable], input=json.dumps(payload),
                     capture_output=True, text=True, timeout=5)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (expected, "", ""))
+
+
+class SocketNotifier(unittest.TestCase):
+    def test_fixed_system_provider_command_uses_only_configured_adapter(self):
+        import sys
+        import socket
+        from concurrent.futures import ThreadPoolExecutor
+        tools_dir = Path(__file__).resolve().parents[1] / "tools"
+        sys.path.insert(0, str(tools_dir))
+        try:
+            from notify_socket import exchange
+        finally:
+            sys.path.remove(str(tools_dir))
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            credentials = root / "private"
+            credentials.touch(mode=0o600)
+            adapter = root / "mock.py"
+            adapter.write_text("""
+import json, sys
+from pathlib import Path
+message = json.load(sys.stdin)
+assert message["command"] == "/malicious/path"
+channel = sys.argv[1]
+assert "--credentials" in sys.argv if channel == "pushover" else "--recipient-env" in sys.argv
+sys.exit(0 if channel in ("pushover", "email") else 1)
+""")
+            for channel, request, expected in (
+                ("pushover", b"P", True),
+                ("pushover", b'S{"version":1,"command":"/malicious/path"}', True),
+                ("email", b'S{"version":1,"command":"/malicious/path"}', True),
+                ("email", b'X', False),
+            ):
+                client, server = socket.socketpair()
+                with client, server, ThreadPoolExecutor(1) as pool:
+                    client.sendall(request)
+                    client.shutdown(socket.SHUT_WR)
+                    result = pool.submit(exchange, server, channel, credentials, adapter, os.getuid())
+                    self.assertEqual(result.result(timeout=3), expected)

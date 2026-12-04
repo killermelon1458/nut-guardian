@@ -914,3 +914,96 @@ fn independent_delivery_and_beeper_do_not_arm_host_shutdown() {
     assert!(event(&result, "shutdown_capability_disabled"));
     assert!(!eng.state.committed && shutdown(&result).is_none());
 }
+
+#[test]
+fn persistent_low_battery_survives_restart_and_can_retry_after_the_initial_series_cap() {
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    config.shutdown.attempts = 1;
+    config.shutdown.escalation_series = 1;
+    config.shutdown.persistent_emergency_retry_secs = 300;
+    let mut engine = Engine::new(&config, state());
+    let mut attempts = Vec::new();
+    for sec in [1, 4, 100, 299, 300, 301, 305, 600, 601] {
+        if [100, 305].contains(&sec) {
+            let mut saved: State =
+                serde_json::from_value(serde_json::to_value(&engine.state).unwrap()).unwrap();
+            saved.restore(engine.state.boot_id.clone(), sec * 1000);
+            engine = Engine::new(&config, saved);
+        }
+        let decision = observe(&mut engine, sec, Some("OB LB"), Some("10"));
+        for effect in decision
+            .effects
+            .iter()
+            .filter(|effect| matches!(effect.kind, EffectKind::Shutdown { .. }))
+        {
+            attempts.push(sec);
+            engine.receipt(Receipt {
+                id: effect.id.clone(),
+                pick: effect.pick.clone(),
+                workload: None,
+                recovery: false,
+                outcome: if sec >= 601 {
+                    Outcome::Changed
+                } else {
+                    Outcome::Failed
+                },
+                alarm: false,
+                detail: "mock".into(),
+            });
+        }
+    }
+    assert_eq!(attempts, [1, 301, 601]);
+    for sec in [610, 1220, 2500] {
+        assert!(shutdown(&observe(&mut engine, sec, Some("OB LB"), Some("10"))).is_none());
+    }
+    assert!(engine.state.committed);
+}
+
+#[test]
+fn critical_notifications_share_an_action_but_not_event_cooldowns() {
+    let mut config = profile();
+    config.actions.insert(
+        "page".into(),
+        Action::Notify {
+            command: Command {
+                argv: vec!["/usr/bin/true".into()],
+                timeout_ms: 200,
+                cwd: None,
+                env: Default::default(),
+                uid: None,
+                gid: None,
+            },
+            template: String::new(),
+            retries: 0,
+        },
+    );
+    config.shutdown.failure_notify = vec!["page".into()];
+    let mut engine = Engine::new(&config, state());
+    let mut decision = observe(&mut engine, 1, Some("OL"), None);
+    engine.operational_alert("host_shutdown_unavailable", 1000, &mut decision);
+    engine.operational_alert("host_shutdown_unavailable", 2000, &mut decision);
+    engine.operational_alert("safety_state_uncertain", 3000, &mut decision);
+    assert_eq!(
+        decision
+            .effects
+            .iter()
+            .filter(|effect| matches!(effect.kind, EffectKind::Notify))
+            .count(),
+        2
+    );
+    let mut saved: State =
+        serde_json::from_value(serde_json::to_value(&engine.state).unwrap()).unwrap();
+    saved.restore("new-boot".into(), 5);
+    let mut next = Engine::new(&config, saved);
+    let mut decision = observe(&mut next, 1, Some("OL"), None);
+    next.operational_alert("host_shutdown_unavailable", 1000, &mut decision);
+    assert_eq!(
+        decision
+            .effects
+            .iter()
+            .filter(|effect| matches!(effect.kind, EffectKind::Notify))
+            .count(),
+        1
+    );
+}

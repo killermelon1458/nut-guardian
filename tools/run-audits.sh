@@ -28,7 +28,9 @@ run reaudit-rust env REAUDIT_WORK="$work/reaudit-rust" "$work/repo/audit/reaudit
 third=$!
 run reaudit-daemon env REAUDIT_WORK="$work/reaudit-daemon" REAUDIT_RESULTS="$work/results-reaudit" "$work/repo/audit/reaudit-0.2.0/run_blackbox_reaudit.sh" &
 fourth=$!
-wait "$first" "$second" "$third" "$fourth"
-for name in original-rust original-daemon reaudit-rust reaudit-daemon; do
+run reaudit-030-rust env REAUDIT_WORK="$work/reaudit-030-rust" "$work/repo/audit/reaudit-0.3.0/run_rust_reaudit030.sh" &
+fifth=$!
+wait "$first" "$second" "$third" "$fourth" "$fifth"
+for name in original-rust original-daemon reaudit-rust reaudit-daemon reaudit-030-rust; do
     printf '%s exit %s (%s/%s.log)\n' "$name" "$(<"$work/$name.exit")" "$work" "$name"
 done

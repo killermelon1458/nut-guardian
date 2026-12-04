@@ -1,0 +1,16 @@
+[Unit]
+Description=NUT Guardian email delivery socket
+
+[Socket]
+ListenStream=/run/nut-guardian-notify/email.sock
+DirectoryMode=0755
+SocketUser=root
+SocketGroup=nut-guardian
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+Backlog=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

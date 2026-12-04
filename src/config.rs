@@ -269,6 +269,7 @@ pub struct Shutdown {
     pub escalation_series: u8,
     pub escalation_backoff_secs: u64,
     pub accepted_watch_secs: u64,
+    pub persistent_emergency_retry_secs: u64,
 }
 impl Default for Shutdown {
     fn default() -> Self {
@@ -285,6 +286,7 @@ impl Default for Shutdown {
             escalation_series: 3,
             escalation_backoff_secs: 30,
             accepted_watch_secs: 600,
+            persistent_emergency_retry_secs: 300,
         }
     }
 }
@@ -518,6 +520,23 @@ pub fn load(path: &Path) -> Result<Config, String> {
     Ok(config)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NotificationChannel {
+    Pushover,
+    Email,
+    Generic,
+}
+
+impl NotificationChannel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pushover => "pushover",
+            Self::Email => "email",
+            Self::Generic => "notifications",
+        }
+    }
+}
+
 impl Config {
     pub fn effective_profile(&self) -> Capabilities {
         use Execution::{Disabled, Live, Simulated};
@@ -574,23 +593,40 @@ impl Config {
         }
     }
 
+    pub fn notification_channel(&self, id: &str) -> NotificationChannel {
+        if let Some(Action::Notify { command, .. }) = self.actions.get(id) {
+            let is_adapter = |arg: &str| {
+                Path::new(arg)
+                    .file_name()
+                    .is_some_and(|name| name == "notify.py")
+            };
+            let channel = if command.argv.first().is_some_and(|arg| is_adapter(arg)) {
+                command.argv.get(1)
+            } else if command.argv.first().is_some_and(|arg| {
+                Path::new(arg)
+                    .file_name()
+                    .is_some_and(|name| name == "python3")
+            }) && command.argv.get(1).is_some_and(|arg| is_adapter(arg))
+            {
+                command.argv.get(2)
+            } else {
+                None
+            };
+            match channel.map(String::as_str) {
+                Some("pushover") => return NotificationChannel::Pushover,
+                Some("email") => return NotificationChannel::Email,
+                _ => {}
+            }
+        }
+        NotificationChannel::Generic
+    }
+
     pub fn notification_mode(&self, id: &str) -> Execution {
         let profile = self.effective_profile();
-        match self.actions.get(id) {
-            Some(Action::Notify { command, .. })
-                if command.argv.first().is_some_and(|arg| {
-                    Path::new(arg)
-                        .file_name()
-                        .is_some_and(|name| name == "notify.py")
-                }) =>
-            {
-                match command.argv.get(1).map(String::as_str) {
-                    Some("pushover") => profile.pushover,
-                    Some("email") => profile.email,
-                    _ => profile.notifications,
-                }
-            }
-            _ => profile.notifications,
+        match self.notification_channel(id) {
+            NotificationChannel::Pushover => profile.pushover,
+            NotificationChannel::Email => profile.email,
+            NotificationChannel::Generic => profile.notifications,
         }
     }
 
@@ -663,6 +699,7 @@ impl Config {
             || !(1..=4).contains(&self.shutdown.escalation_series)
             || !(10..=3600).contains(&self.shutdown.escalation_backoff_secs)
             || !(30..=3600).contains(&self.shutdown.accepted_watch_secs)
+            || !(300..=3600).contains(&self.shutdown.persistent_emergency_retry_secs)
             || !(1..=10).contains(&self.shutdown.attempts)
             || !(1..=60).contains(&self.shutdown.retry_secs)
             || !(100..=5000).contains(&self.shutdown.request_timeout_ms)

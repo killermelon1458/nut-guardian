@@ -1,0 +1,30 @@
+[Unit]
+Description=NUT Guardian pushover delivery worker
+
+[Service]
+Type=exec
+# Set User and Group to the approved owner of the narrowly mounted source.
+User=obtuse
+Group=obtuse
+ExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/notify_socket.py pushover /run/nut-guardian-credentials/pushover
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+RuntimeMaxSec=14s
+TimeoutStopSec=1s
+KillMode=control-group
+TasksMax=16
+MemoryMax=96M
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+InaccessiblePaths=-/run/user -/run/nut-guardian-broker -/run/systemd/private -/run/dbus/system_bus_socket
+BindReadOnlyPaths=/home/obtuse/.config/agent-notify/config.json:/run/nut-guardian-credentials/pushover

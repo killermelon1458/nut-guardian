@@ -80,7 +80,29 @@ pub fn authorization_present() -> Result<(), &'static str> {
         .map_err(|_| "root-controlled host broker socket is absent or unsafe")
 }
 
-fn trusted_socket(path: &Path) -> io::Result<()> {
+pub(crate) fn root_stream(path: &Path) -> io::Result<UnixStream> {
+    trusted_socket(path)?;
+    let stream = connect_bounded(path)?;
+    if peer(stream.as_raw_fd())?.uid == 0 {
+        Ok(stream)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "socket is not managed by root",
+        ))
+    }
+}
+
+pub const POWER_OFF: [&str; 6] = [
+    "--system",
+    "--no-block",
+    "--no-ask-password",
+    "--job-mode=replace-irreversibly",
+    "start",
+    "poweroff.target",
+];
+
+pub(crate) fn trusted_socket(path: &Path) -> io::Result<()> {
     for entry in path.ancestors() {
         let metadata = fs::symlink_metadata(entry)?;
         if metadata.uid() != 0
@@ -97,7 +119,7 @@ fn trusted_socket(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn connect_bounded(path: &Path) -> io::Result<UnixStream> {
+pub(crate) fn connect_bounded(path: &Path) -> io::Result<UnixStream> {
     // Unix stream connect can block if the listen backlog is full. Treat a
     // nonblocking connect that cannot complete immediately as unavailable.
     let fd = unsafe {
@@ -228,13 +250,7 @@ pub fn serve(trial: bool) -> Result<(), String> {
             (true, b'P') => true,
             (true, b'S') if trial => true,
             (true, b'S') => Command::new("/usr/bin/systemctl")
-                .args([
-                    "--system",
-                    "--no-block",
-                    "--no-ask-password",
-                    "start",
-                    "poweroff.target",
-                ])
+                .args(POWER_OFF)
                 .env_clear()
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
