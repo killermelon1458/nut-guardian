@@ -1,0 +1,71 @@
+verified commit: a081852630ee67d8e028ae92c6f302c9fdcbcfdc
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling syn v3.0.10
+   Compiling serde v1.0.229
+   Compiling cfg_aliases v0.2.2
+   Compiling zmij v1.0.23
+   Compiling equivalent v1.0.3
+   Compiling libc v0.2.191
+   Compiling serde_derive v1.0.229
+   Compiling hashbrown v0.17.2
+   Compiling indexmap v2.14.2
+   Compiling nix v0.29.0
+   Compiling serde_json v1.0.154
+   Compiling toml_write v0.1.2
+   Compiling winnow v0.7.15
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling toml_edit v0.22.27
+   Compiling itoa v1.0.19
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling toml v0.8.23
+   Compiling nut-guardian v0.3.2 (/tmp/nut-guardian-audits.aqTMSrFm/accept-031-rust)
+warning: constant `MIN` is never used
+ --> src/accept031/policy_accept031.rs:9:7
+  |
+9 | const MIN: u64 = 60_000;
+  |       ^^^
+  |
+  = note: `#[warn(dead_code)]` on by default
+
+warning: function `pages` is never used
+  --> src/accept031/policy_accept031.rs:73:4
+   |
+73 | fn pages(decision: &Decision) -> usize {
+   |    ^^^^^
+
+warning: `nut-guardian` (bin "nut-guardian" test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.89s
+     Running unittests src/main.rs (target/debug/deps/nut_guardian-436c62f61ec00543)
+
+running 4 tests
+test policy::accept031_tests::a031_characterize_duration_commit_then_lb_retry_timing ... A031 duration-then-LB(at 120 s) rejection: requests_at=[30, 34, 38, 42, 46, 120, 122, 124, 126, 128, 140, 142, 144, 146, 148, 170, 172, 174, 176, 178, 210, 212, 214, 216, 218, 250, 252, 254, 256, 258, 290, 292, 294, 296, 298, 330, 332, 334, 336, 338, 370, 372, 374, 376, 378, 410, 412, 414, 416, 418, 450, 452, 454, 456, 458, 490, 492, 494, 496, 498, 530, 532, 534, 536, 538, 570, 572, 574, 576, 578, 610, 612, 614, 616, 618, 650, 652, 654, 656, 658, 690, 692, 694, 696, 698, 730, 732, 734, 736, 738, 770, 772, 774, 776, 778, 810, 812, 814, 816, 818, 850, 852, 854, 856, 858, 890, 892, 894, 896, 898] escalations_at=[120, 140, 170, 210, 250, 290, 330, 370, 410, 450, 490, 530, 570, 610, 650, 690, 730, 770, 810, 850, 890]
+ok
+test policy::accept031_tests::a031_characterize_persistent_series_bounded_over_one_hour ... A031 1 h LB permanent rejection: requests=455 terminal_failures=91 terminal_pages=12 series=Some(91)
+
+thread 'policy::accept031_tests::a031_characterize_persistent_series_bounded_over_one_hour' panicked at src/accept031/policy_accept031.rs:138:5:
+assertion failed: log.len() <= 5 * 15
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test policy::accept031_tests::a031_guarantee_lb_initiated_rejection_retried_within_lb_runtime ... A031 LB-initiated rejection: LB onset=10s requests_at=[10, 12, 14, 16, 18, 30, 32, 34, 36, 38, 60, 62, 64, 66, 68, 100, 102, 104, 106, 108, 140, 142, 144, 146, 148, 180, 182, 184, 186, 188, 220, 222, 224, 226, 228, 260, 262, 264, 266, 268, 300, 302, 304, 306, 308, 340, 342, 344, 346, 348, 380, 382, 384, 386, 388, 420, 422, 424, 426, 428, 460, 462, 464, 466, 468, 500, 502, 504, 506, 508, 540, 542, 544, 546, 548, 580, 582, 584, 586, 588, 620, 622, 624, 626, 628, 660, 662, 664, 666, 668, 700, 702, 704, 706, 708, 740, 742, 744, 746, 748, 780, 782, 784, 786, 788, 820, 822, 824, 826, 828, 860, 862, 864, 866, 868, 900] escalations_at=[30, 60, 100, 140, 180, 220, 260, 300, 340, 380, 420, 460, 500, 540, 580, 620, 660, 700, 740, 780, 820, 860, 900] first_series_end=Some(18) first_retry=Some(30)
+ok
+test policy::accept031_tests::a031_guarantee_terminal_failure_page_survives_capability_flapping ... A031 capability flapping: capability_pages=72 then terminal_failure_pages=2 rate_limited_events=0
+ok
+
+failures:
+
+failures:
+    policy::accept031_tests::a031_characterize_persistent_series_bounded_over_one_hour
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 49 filtered out; finished in 0.43s
+
+error: test failed, to rerun pass `--bin nut-guardian`

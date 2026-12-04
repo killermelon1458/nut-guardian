@@ -1,0 +1,3 @@
+7c6992e97db2063f64bf862e9462cbfd5f6b4dbdda90b3cad3b74269063dba7d  target/release/nut-guardian
+1c930ff9173ac275055f2527d5454cef151f2d117f676f41c2bc321291709b04  target/release-artifacts/0.3.2/nut-guardian-aarch64-musl
+723fc1ea86c3b33663b15917f81f28fc3968d9bb2aca90b1d309f8132db53d13  target/release-artifacts/0.3.2/nut-guardian-armv6-musl

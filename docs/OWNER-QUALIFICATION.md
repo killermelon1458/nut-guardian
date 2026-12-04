@@ -1,5 +1,10 @@
 # Owner qualification procedures
 
+For the current Obtuse manual-recovery policy, scoped credential delegation
+and physical activation sequence, follow the [0.3.2 physical qualification
+procedures](PHYSICAL-QUALIFICATION-0.3.2.md). The procedures below retain
+older workflows for reference.
+
 Run each procedure only after the owner approves that specific operation.
 Obtain a console and a maintenance window for host effects. Save mode-0600
 copies of the operator profile and state before changes. On Obtuse use the

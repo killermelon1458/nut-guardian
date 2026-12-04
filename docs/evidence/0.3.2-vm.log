@@ -1,0 +1,243 @@
+Filesystem             Avail Mounted on
+/dev/sda1      2147489513472 /mnt/plex_tv_3
+systemd 255 (255.4-1ubuntu8.18)
+pkcheck version 124
+Created symlink /etc/systemd/system/multi-user.target.wants/nut-guardian-vm-fake-nut.service → /etc/systemd/system/nut-guardian-vm-fake-nut.service.
+Created symlink /etc/systemd/system/sockets.target.wants/nut-guardian-notify-email.socket → /etc/systemd/system/nut-guardian-notify-email.socket.
+Created symlink /etc/systemd/system/sockets.target.wants/nut-guardian-notify-pushover.socket → /etc/systemd/system/nut-guardian-notify-pushover.socket.
+Result=success
+User=nut-guardian
+NoNewPrivileges=yes
+Dec 04 19:41:15 nut-guardian-qualification-031 nut-guardian[1414]: Harmless broker authenticated the main process and acknowledged both requests.
+nut-guardian: broker rejected peer or operation
+Created symlink /etc/systemd/system/sockets.target.wants/nut-guardian-broker.socket → /etc/systemd/system/nut-guardian-broker.socket.
+Scoped provider credentials are installed in root-only runtime storage until reboot.
+Private-network fixture accessible outside notifier
+Configuration valid (DryRun)
+Configuration valid (DryRun)
+Configuration valid (DryRun)
+Created symlink /home/obtuse/.config/systemd/user/default.target.wants/nut-guardian.service → /home/obtuse/.config/systemd/user/nut-guardian.service.
+Installed and verified NUT Guardian (observation, user systemd). Backup: /home/obtuse/.local/state/nut-guardian-installer/backup.udoFHE1B
+User baseline, both mock endpoint sockets and broker ready for migrations.
+Configuration valid (HostShutdown)
+The other Guardian scope is active or enabled. Use deploy/migrate.sh to change scope.
+Configuration valid (HostShutdown)
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+AssertionError: refusing migration during an outage or communication failure
+Configuration valid (HostShutdown)
+Removed "/home/obtuse/.config/systemd/user/default.target.wants/nut-guardian.service".
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Created symlink /etc/systemd/system/multi-user.target.wants/nut-guardian.service → /etc/systemd/system/nut-guardian.service.
+Job for nut-guardian.service failed because the control process exited with error code.
+See "systemctl status nut-guardian.service" and "journalctl -xeu nut-guardian.service" for details.
+Installation failed. Restoring binary and unit from /var/backups/nut-guardian/backup.wrXNA6LU
+Removed "/etc/systemd/system/multi-user.target.wants/nut-guardian.service".
+Operator configuration, state and logs retained.
+Failed to disable unit: Unit file nut-guardian.service does not exist.
+Created symlink /home/obtuse/.config/systemd/user/default.target.wants/nut-guardian.service → /home/obtuse/.config/systemd/user/nut-guardian.service.
+Restored source scope after failed migration. Backup: /home/obtuse/.local/state/nut-guardian-migrations/backup.sDBm1MQB
+active
+enabled
+Configuration valid (HostShutdown)
+Removed "/home/obtuse/.config/systemd/user/default.target.wants/nut-guardian.service".
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Created symlink /etc/systemd/system/multi-user.target.wants/nut-guardian.service → /etc/systemd/system/nut-guardian.service.
+Installed and verified NUT Guardian (host_shutdown, system systemd). Backup: /var/backups/nut-guardian/backup.W8pGrAmt
+Only the target scope is active. Migration backup: /home/obtuse/.local/state/nut-guardian-migrations/backup.8v7VU2B5
+active
+Configuration valid (DryRun)
+Removed "/etc/systemd/system/multi-user.target.wants/nut-guardian.service".
+Configuration valid (DryRun)
+Configuration valid (DryRun)
+Configuration valid (DryRun)
+Created symlink /home/obtuse/.config/systemd/user/default.target.wants/nut-guardian.service → /home/obtuse/.config/systemd/user/nut-guardian.service.
+Installed and verified NUT Guardian (observation, user systemd). Backup: /home/obtuse/.local/state/nut-guardian-installer/backup.3Ek84c5Q
+Only the target scope is active. Migration backup: /home/obtuse/.local/state/nut-guardian-migrations/backup.asPNdbQP
+active
+Configuration valid (HostShutdown)
+Removed "/home/obtuse/.config/systemd/user/default.target.wants/nut-guardian.service".
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Created symlink /etc/systemd/system/multi-user.target.wants/nut-guardian.service → /etc/systemd/system/nut-guardian.service.
+Installed and verified NUT Guardian (host_shutdown, system systemd). Backup: /var/backups/nut-guardian/backup.tpQEYiKh
+Only the target scope is active. Migration backup: /home/obtuse/.local/state/nut-guardian-migrations/backup.VkC1ZLVJ
+active
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Installed and verified NUT Guardian (host_shutdown, system systemd). Backup: /var/backups/nut-guardian/backup.k9G5DpFd
+Private endpoint reachable outside sandbox
+overload (('email', 'changed', 12787612), ('pushover', 'failed', 12797612))
+replace_battery (('email', 'failed', 12811613), ('pushover', 'changed', 12801613))
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Configuration valid (HostShutdown)
+Installed and verified NUT Guardian (host_shutdown, system systemd). Backup: /var/backups/nut-guardian/backup.vSqMqBdj
+Expected broker state reached: 1
+Expected broker state reached: 0
+active
+Reachable rejecting broker: authenticated probes still succeed
+2026-12-04T23:13:20+00:00
+Both provider receipts:
+{"action": "email_protection_failure", "action_id": "f683c387-521f-4732-9943-70b5326e31b8-13173625-25", "boot_ms": 13177625, "detail": "notification adapter acknowledged submission; downstream delivery unverified", "event": "action_result", "incident": "f683c387-521f-4732-9943-70b5326e31b8-13173625-20", "outcome": "changed", "rule": "lifecycle:shutdown_committed:low_battery", "severity": "critical", "wall_ms": 1796426004522}
+{"action": "pushover_protection_failure", "action_id": "f683c387-521f-4732-9943-70b5326e31b8-13173625-24", "boot_ms": 13177625, "detail": "notification adapter acknowledged submission; downstream delivery unverified", "event": "action_result", "incident": "f683c387-521f-4732-9943-70b5326e31b8-13173625-20", "outcome": "changed", "rule": "lifecycle:shutdown_committed:low_battery", "severity": "critical", "wall_ms": 1796426004522}
+Both provider receipts:
+{"action": "email_protection_failure", "action_id": "f683c387-521f-4732-9943-70b5326e31b8-13191625-33", "boot_ms": 13193625, "detail": "notification adapter acknowledged submission; downstream delivery unverified", "event": "action_result", "incident": "f683c387-521f-4732-9943-70b5326e31b8-13173625-20", "outcome": "changed", "rule": "shutdown_terminal_failure:low_battery:series-1", "severity": "critical", "wall_ms": 1796426020523}
+{"action": "pushover_protection_failure", "action_id": "f683c387-521f-4732-9943-70b5326e31b8-13191625-32", "boot_ms": 13193625, "detail": "notification adapter acknowledged submission; downstream delivery unverified", "event": "action_result", "incident": "f683c387-521f-4732-9943-70b5326e31b8-13173625-20", "outcome": "changed", "rule": "shutdown_terminal_failure:low_battery:series-1", "severity": "critical", "wall_ms": 1796426020523}
+Retry evidence:
+{"action": "emergency", "boot_ms": 13173625, "detail": {"emergency": true, "mode": "host_shutdown", "protective_deadline_boot_ms": 13173625}, "event": "shutdown_committed", "incident": "f683c387-521f-4732-9943-70b5326e31b8-13173625-20", "rule": "low_battery", "severity": "critical", "wall_ms": 1796426000522}
+{"action_id": "f683c387-521f-4732-9943-70b5326e31b8-13173625-21", "boot_ms": 13175625, "event": "shutdown_request_started", "request_start_boot_ms": 13173625, "request_start_wall_ms": 1796426000523, "severity": "critical", "wall_ms": 1796426002523}
+{"action_id": "f683c387-521f-4732-9943-70b5326e31b8-13177625-26", "boot_ms": 13177625, "event": "shutdown_request_started", "request_start_boot_ms": 13177625, "request_start_wall_ms": 1796426004522, "severity": "critical", "wall_ms": 1796426004522}
+{"action_id": "f683c387-521f-4732-9943-70b5326e31b8-13181625-28", "boot_ms": 13181626, "event": "shutdown_request_started", "request_start_boot_ms": 13181625, "request_start_wall_ms": 1796426008522, "severity": "critical", "wall_ms": 1796426008523}
+{"action_id": "f683c387-521f-4732-9943-70b5326e31b8-13185625-29", "boot_ms": 13185626, "event": "shutdown_request_started", "request_start_boot_ms": 13185625, "request_start_wall_ms": 1796426012522, "severity": "critical", "wall_ms": 1796426012523}
+{"action_id": "f683c387-521f-4732-9943-70b5326e31b8-13189625-30", "boot_ms": 13189625, "event": "shutdown_request_started", "request_start_boot_ms": 13189625, "request_start_wall_ms": 1796426016522, "severity": "critical", "wall_ms": 1796426016523}
+{"action": "emergency", "boot_ms": 13191625, "detail": {"attempts": 5, "last_result": "request_rejected"}, "event": "shutdown_terminal_failure", "incident": "f683c387-521f-4732-9943-70b5326e31b8-13173625-20", "rule": "low_battery", "severity": "critical", "wall_ms": 1796426018523}
+Restored real broker in marked guest; waiting for next emergency series to power off the guest
+[13203.692828] reboot: Power down
+2026-12-04T23:15:20+00:00
+d426856d-91f3-451b-9e58-6b4abc0b41c1
+active
+Previous boot committed: f683c387-521f-4732-9943-70b5326e31b8 current boot: online False
+pushover disabled
+email disabled
+Scoped provider credentials are installed in root-only runtime storage until reboot.
+Both boot-history notices: {"email": {"action": "email_protection_failure", "action_id": "d426856d-91f3-451b-9e58-6b4abc0b41c1-9409-36", "boot_ms": 77406, "detail": "notification adapter acknowledged submission; downstream delivery unverified", "event": "action_result", "incident": "d426856d-91f3-451b-9e58-6b4abc0b41c1", "outcome": "changed", "rule": "lifecycle:startup_after_commitment", "severity": "critical", "wall_ms": 1796426134303}, "pushover": {"action": "pushover_protection_failure", "action_id": "d426856d-91f3-451b-9e58-6b4abc0b41c1-9409-35", "boot_ms": 77406, "detail": "notification adapter acknowledged submission; downstream delivery unverified", "event": "action_result", "incident": "d426856d-91f3-451b-9e58-6b4abc0b41c1", "outcome": "changed", "rule": "lifecycle:startup_after_commitment", "severity": "critical", "wall_ms": 1796426134303}}
+Cleanup started 2026-12-04T17:16:06-06:00
+ Id   Name          State
+------------------------------
+ -    ubuntu24.04   shut off
+ -    zorin-vm      shut off
+
+ Type   Device   Target   Source
+-----------------------------------------------------------------------------
+ file   disk     vda      /mnt/docker/libvirt/images/zorin-clone-test.qcow2
+ Type   Device   Target   Source
+------------------------------------------------------------------
+ file   disk     vda      /mnt/docker/libvirt/images/ubuntu24.04
+ file   cdrom    sda      -
+774955008	/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn
+image: /mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/guardian-overlay.qcow2
+file format: qcow2
+virtual size: 3.5 GiB (3758096384 bytes)
+disk size: 146 MiB
+cluster_size: 65536
+backing file: /mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img
+backing file format: qcow2
+Format specific information:
+    compat: 1.1
+    compression type: zlib
+    lazy refcounts: false
+    refcount bits: 16
+    corrupt: false
+    extended l2: false
+Child node '/file':
+    filename: /mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/guardian-overlay.qcow2
+    protocol type: file
+    file length: 146 MiB (153223168 bytes)
+    disk size: 146 MiB
+
+image: /mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img
+file format: qcow2
+virtual size: 3.5 GiB (3758096384 bytes)
+disk size: 593 MiB
+cluster_size: 65536
+Format specific information:
+    compat: 1.1
+    compression type: zlib
+    lazy refcounts: false
+    refcount bits: 16
+    corrupt: false
+    extended l2: false
+Child node '/file':
+    filename: /mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img
+    protocol type: file
+    file length: 593 MiB (621284352 bytes)
+    disk size: 593 MiB
+{
+    "children": [
+        {
+            "name": "file",
+            "info": {
+                "children": [
+                ],
+                "virtual-size": 153223168,
+                "filename": "/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/guardian-overlay.qcow2",
+                "format": "file",
+                "actual-size": 153165824,
+                "format-specific": {
+                    "type": "file",
+                    "data": {
+                    }
+                },
+                "dirty-flag": false
+            }
+        }
+    ],
+    "backing-filename-format": "qcow2",
+    "virtual-size": 3758096384,
+    "filename": "/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/guardian-overlay.qcow2",
+    "cluster-size": 65536,
+    "format": "qcow2",
+    "actual-size": 153165824,
+    "format-specific": {
+        "type": "qcow2",
+        "data": {
+            "compat": "1.1",
+            "compression-type": "zlib",
+            "lazy-refcounts": false,
+            "refcount-bits": 16,
+            "corrupt": false,
+            "extended-l2": false
+        }
+    },
+    "full-backing-filename": "/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img",
+    "backing-filename": "/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img",
+    "dirty-flag": false
+}
+{
+    "children": [
+        {
+            "name": "file",
+            "info": {
+                "children": [
+                ],
+                "virtual-size": 621284352,
+                "filename": "/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img",
+                "format": "file",
+                "actual-size": 621289472,
+                "format-specific": {
+                    "type": "file",
+                    "data": {
+                    }
+                },
+                "dirty-flag": false
+            }
+        }
+    ],
+    "virtual-size": 3758096384,
+    "filename": "/mnt/plex_tv_3/.nut-guardian-vm-031.032-xGFnX7rn/noble-server-cloudimg-amd64.img",
+    "cluster-size": 65536,
+    "format": "qcow2",
+    "actual-size": 621289472,
+    "format-specific": {
+        "type": "qcow2",
+        "data": {
+            "compat": "1.1",
+            "compression-type": "zlib",
+            "lazy-refcounts": false,
+            "refcount-bits": 16,
+            "corrupt": false,
+            "extended-l2": false
+        }
+    },
+    "dirty-flag": false
+}
+Filesystem             Avail Mounted on
+/dev/sda1      2147489517568 /mnt/plex_tv_3
+Removed independent cloud image, overlay, seed ISO and ephemeral credentials. No disk or snapshots retained.
