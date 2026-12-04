@@ -1370,6 +1370,65 @@ mod workload_tests {
     use crate::config::Hook;
 
     #[test]
+    fn critical_alert_uses_reserved_lane_when_routine_provider_is_stalled() {
+        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        for (name, command) in [("routine", "/usr/bin/sleep"), ("critical", "/usr/bin/true")] {
+            config.actions.insert(
+                name.into(),
+                Action::Notify {
+                    command: Command {
+                        argv: if name == "routine" {
+                            vec![command.into(), "8".into()]
+                        } else {
+                            vec![command.into()]
+                        },
+                        timeout_ms: 1500,
+                        cwd: None,
+                        env: Default::default(),
+                        uid: None,
+                        gid: None,
+                    },
+                    template: String::new(),
+                    retries: 0,
+                },
+            );
+        }
+        let workers = Workers::new(Arc::new(config)).unwrap();
+        let mut rejected = 0;
+        for n in 0..25 {
+            let name = if n == 24 { "critical" } else { "routine" };
+            let job = Job {
+                effect: Effect {
+                    id: n.to_string(),
+                    pick: Pick {
+                        incident: "fixture".into(),
+                        rule: "fixture".into(),
+                        action: name.into(),
+                        severity: if n == 24 {
+                            Severity::Critical
+                        } else {
+                            Severity::Warning
+                        },
+                    },
+                    kind: EffectKind::Notify,
+                },
+                context: Arc::new(Value::Null),
+            };
+            if workers.dispatch(job).is_err() {
+                assert_ne!(n, 24);
+                rejected += 1;
+            }
+        }
+        assert!(rejected > 0);
+        let first = workers
+            .receipts
+            .recv_timeout(Duration::from_millis(500))
+            .unwrap();
+        assert_eq!(first.id, "24");
+        assert_eq!(first.outcome, Outcome::Changed);
+    }
+
+    #[test]
     fn stalled_workload_leaves_other_recovery_and_shutdown_dispatch_available() {
         let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
         config.mode = Mode::HostShutdown;

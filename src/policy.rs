@@ -1109,7 +1109,7 @@ impl<'a> Engine<'a> {
                 return;
             }
             if emergency {
-                if !item.emergency {
+                if !item.emergency && item.stage != ShutdownStage::RequestAccepted {
                     item.emergency = true;
                     item.pending_escalation = Some(reason.into());
                 }

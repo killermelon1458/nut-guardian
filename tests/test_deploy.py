@@ -228,6 +228,50 @@ class Integration(unittest.TestCase):
         self.assertEqual(status["capabilities"]["notifications"]["effective"],"live")
         self.assertFalse(self.server.invalid_commands)
 
+    def test_external_nut_fsd_is_reported_without_a_control_command(self):
+        self.profile.write_text(self.profile.read_text() +
+                                '\n[capabilities]\nhost_shutdown="disabled"\n')
+        self.server.power = "OL FSD"
+        self.start_daemon()
+        self.wait_status(lambda status: status["communication_healthy"])
+        for _ in range(40):
+            path = self.directory / "logs/events.jsonl"
+            if path.exists() and "external_nut_fsd" in path.read_text():
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("external FSD did not generate an audit record")
+        self.assertFalse(self.server.invalid_commands)
+
+    @unittest.skipUnless(os.environ.get("NUT_GUARDIAN_TEST_SYSTEMD")=="1", "isolated user systemd fixture opt-in")
+    def test_hung_contained_preparation_hook_cannot_delay_emergency_commit(self):
+        marker = self.directory / "started"
+        self.profile.write_text(self.profile.read_text().replace(
+            'kind = "outage_elapsed", seconds = 15',
+            'kind = "outage_elapsed", seconds = 1').replace(
+             'kind = "prepare", shutdown_after_secs = 15',
+             'kind = "prepare", shutdown_after_secs = 15, hooks = ["fixture"]') +
+            '\n[capabilities]\nhost_shutdown="simulated"\npreparation="live"\n'
+            '\n[hooks.fixture]\ncritical=true\n' +
+            f'workload="test-preparation-{os.getpid()}"\n' +
+            f"command={{argv=['/bin/sh','-c','touch {marker}; exec sleep 8'],timeout_ms=8000}}\n")
+        self.server.power = "OB"
+        self.start_daemon()
+        self.wait_status(lambda status: marker.is_file())
+        started = time.clock_gettime(time.CLOCK_BOOTTIME) * 1000
+        self.server.power = "OB LB"
+        status = self.wait_status(lambda state: state["state"]["committed"])
+        execution = status["state"]["shutdown_execution"]
+        self.assertEqual(execution["stage"], "simulated")
+        self.assertLess(execution["dispatch_ms"] - started, 800)
+        unit = f"nut-guardian-action-test-preparation-{os.getpid()}.service"
+        for _ in range(35):
+            if subprocess.run(["/usr/bin/systemctl", "--user", "is-active", "--quiet", unit]).returncode:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("preparation unit survived emergency cancellation")
+
     @unittest.skipUnless(os.environ.get("NUT_GUARDIAN_TEST_SYSTEMD")=="1", "isolated user systemd fixture opt-in")
     def test_transient_unit_contains_detached_and_double_fork_descendants(self):
         marker = f"72.{os.getpid()}"
