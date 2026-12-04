@@ -87,3 +87,60 @@ after that many seconds of prolonged unknown power.
 `logging.retention = "external"` delegates archival deletion.
 `logging.retention = "none"` leaves archive deletion manual. Both settings
 leave Guardian's rotation policy independently configurable.
+
+## Capability selection in 0.3.0
+
+The optional section below is a complete observation profile. Its entries
+default to these values, even when only one entry is present in the table.
+
+```toml
+[capabilities]
+telemetry = true
+logging = true
+notifications = "disabled"
+pushover = "disabled"
+email = "disabled"
+exec = "disabled"
+mitigation = "disabled"
+recovery = "disabled"
+preparation = "disabled"
+beeper = "disabled"
+host_shutdown = "simulated"
+ups_output = "disabled"
+```
+
+The modes for effects are `disabled`, `simulated` and `live`. The packaged
+`notify.py` selects `pushover` or `email` from its first argument. Other
+notification adapters use `notifications`. No notification mode enables
+host shutdown. `host_shutdown = "live"` requires `shutdown.arm = true` and
+a verified broker. `ups_output = "live"` is rejected in this release.
+`beeper = "live"` requires `alarm.enabled`, private credentials and a
+loopback NUT endpoint. Live hooks and exec require the contained systemd
+mode. A host-authorized configuration cannot also enable live hooks or
+generic exec.
+
+An existing profile without this table keeps its legacy dry-run behavior,
+including its explicitly configured notification adapters. Older live
+generic actions, hooks and alarm commands require explicit opt-in. The
+Obtuse profile needs no migration because it has no outbound adapters,
+managed alarms or production hooks. The installer verifies the existing
+operator configuration before replacing the unit or executable.
+
+Routine notify and generic exec use `[action_budget]` defaults of
+`cooldown_secs = 60`, `window_secs = 3600`, `max_runs = 12` per action ID
+and `global_max_runs = 60`. Critical notices have a separate global budget
+and worker. The engine persists execution reservations. Budget validation
+also caps supported rates when operators override defaults. Rule duration,
+consecutive samples, hysteresis, recovery stability, repeats and cooldown
+still apply. Suppressed routine dispatches are summarized in audit logs.
+Emergency shutdown and necessary mitigation have separate capacity and do
+not spend routine action tokens.
+
+`status --json` exposes each requested, available and effective capability,
+a prerequisite reason, the last successful verification time and outstanding
+action failures. The daemon rechecks transient prerequisites using bounded
+backoff up to 30 seconds. It retains the requested profile and rule decisions
+while a prerequisite fails. Set `shutdown.failure_notify` to the owner alert
+action IDs to enable critical failure alerts. Without a live channel,
+failures remain visible in status and logs. Invalid profiles fail startup
+visibly. A disabled telemetry path does not fabricate successful samples.

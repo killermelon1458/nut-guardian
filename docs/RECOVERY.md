@@ -110,3 +110,26 @@ ownership. `reconcile-ownership WORKLOAD` changes an idle uncertain workload
 to unowned and discards an obsolete recovery action. A future successful
 mitigation can then acquire ownership. Both administrative requests are
 asynchronous and audited.
+
+## 0.3.0 scheduling and containment
+
+`hook_workers` configures one to eight ordinary workers plus one reserved
+protective worker. Mitigation is preferred to recovery. The ordinary
+workers let an eligible recovery run after a bounded protective burst.
+Per-class queues hold 16 jobs, coalesce same-workload duplicates and
+serialize each workload. Queue overflow is reported and does not claim
+ownership. If every eligible lane is busy, an accepted queued job must
+wait for a worker boundary. Each job has at most 120 seconds of configured
+hook runtime plus bounded cancellation cleanup. With multiple queued jobs
+the delay can span multiple timeout windows. Shutdown has its own dispatch
+lane and never waits for a free hook worker.
+
+Live execution uses a transient service with process-group cleanup supplied
+by the cgroup, fixed workload identity and bounded output. A unit may be
+stopped on commitment or timeout. A failed, timed out, cancelled or
+unconfirmed result conservatively leaves external state uncertain. A
+terminated local process tree cannot roll back external operations it
+already delegated. Recovery requires ownership and a durably reserved
+attempt. Missing state evidence or pending commitment inhibits recovery.
+The application can acknowledge known state loss only after the operator
+reconciles workload ownership.

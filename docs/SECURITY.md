@@ -2,75 +2,76 @@
 
 ## Observation on Obtuse
 
-The installed user unit runs under the interactive owner account. Its
-operator configuration, binary, state and command interface share that
-account. This is a dry-run observation boundary. A compromised owner
-session can change the observation service. Use a system unit with a
-dedicated account and root-controlled configuration for any future
-protective role.
+The user unit runs under the owner account. That account controls its
+configuration, executable, runtime controls and state. Use a dedicated
+unprivileged system unit and root-controlled files for any future host
+protection role. Guardian needs a local Unix socket for systemd integration,
+IP sockets for NUT and optional providers, and normal process and file
+operations for the configured effects.
 
-Both units keep `NoNewPrivileges=yes`, a private runtime directory,
-address-family restriction and control-group cleanup. The system unit has
-an empty capability bounding set. Obtuse's non-privileged user manager
-rejected that directive at the capability-drop step. The installer
-automatically rolled back that trial. The user unit relies on its
-unprivileged identity and NoNewPrivileges, with zero effective capabilities
-verified from the running process. Personality and realtime restrictions prevent unnecessary
-execution privileges. The system unit also uses private devices and
-temporary files, read-only system and home protection, and restrictions
-on namespaces, kernel tunables, kernel logs, modules, clock and cgroups.
-It needs normal POSIX process and file operations for safe hook cleanup,
-local Unix sockets for systemd, and IP sockets for NUT and optional
-notification delivery. A generic syscall filter, W^X rules or an IP
-allowlist require a separate capability-specific qualification because
-optional adapters can use runtimes and remote endpoints. The user unit
-avoids mount-namespace hardening that can fail on hosts that restrict
-unprivileged namespaces. The observed security boundaries matter
-independently of the systemd exposure score.
+Both services use NoNewPrivileges, a private runtime directory, a limited
+address-family set and control-group cleanup. The system unit also sets an
+empty capability bounding set, private devices and temporary files,
+read-only home access and protections for namespaces, cgroups and kernel
+interfaces. Obtuse's user manager rejected the capability bounding set in the
+0.2 deployment trial and the installer rolled back. The user unit relies on
+its ordinary UID and NoNewPrivileges, with zero effective capabilities.
+Generic syscall, W^X and outbound-IP filters need a role-specific review
+because adapters may need runtimes and remote endpoints. The numeric
+systemd exposure score is contextual evidence.
 
-The unit reports readiness and checks in with a 20-second watchdog after
-successful loop progress. Sinks and durable writes do not provide its
-heartbeat. The user manager cannot depend on the system NUT units.
-Connection faults at boot are reported and retried. Start attempts are
-spaced by 3 seconds and have no permanent systemd start-limit cutoff.
-The same-boot checkpoint survives service restarts.
+## Fixed-operation host broker
 
-## Host shutdown broker, future activation
+Obtuse has Polkit 124 and systemd 255.4. The old non-root
+`pkcheck --detail` request was rejected with exit 127, even before a policy
+rule could handle the unit name and verb. The new interface uses a systemd
+socket-activated, root-controlled broker. It uses the kernel's
+`SO_PEERCRED` identity and compares both the dedicated account UID and the
+peer PID with the fixed system unit's MainPID. The service makes itself
+non-dumpable. The root-controlled socket is group-accessible and its
+directory is root-controlled. An external process running under the same
+account cannot use the broker merely by sharing the UID.
 
-The unprivileged daemon submits one fixed command to the system manager:
+The socket protocol accepts one fixed, one-byte query or dispatch request.
+The query reports that the broker accepted the service identity.
+The dispatch can submit only a fixed `systemctl --system --no-block start
+poweroff.target` to PID 1. The daemon never controls a root path, unit name
+or argument. The broker and units must be reviewed and installed as root
+from a verified artifact. Leave the executable and parent directories
+root-controlled. Review effective unit overrides and membership of the
+service group. NoNewPrivileges stays enabled in both processes. Neither
+NUT nor notification credentials authorize the socket. UPS output control
+has no implemented live broker. Systemd acceptance is distinct from
+poweroff progressing.
 
-```text
-/usr/bin/systemctl --system --no-ask-password start nut-guardian-host-poweroff.service
-```
+An explicit host profile disallows live generic actions and live hooks under
+the host-authorized account. Optional notification adapters in that profile
+must pass the contained-execution preflight and run with the broker path,
+Guardian runtime and state paths and systemd control sockets inaccessible.
+Root-review adapter code and configuration. The root and kernel trust
+boundary includes PID 1 and systemd. Inspect all overrides, environment
+files and writable dependencies before activation.
 
-The reviewed example polkit rule grants the dedicated `nut-guardian`
-principal only the exact `manage-units`/unit/`start` tuple. The root-managed
-oneshot unit has a fixed poweroff request and remains active after a
-successful submission, making starts idempotent at the system manager.
-The daemon has no sudo path, cannot supply executable arguments or unit
-names, and does not acquire capabilities. Acknowledgment means the
-broker's command succeeded. It cannot prove the operating system later
-completed shutdown.
+The separate trial socket authorizes the fixed trial service's MainPID and
+replies to a readiness probe. It has no shutdown operation. It exercises
+the real Unix socket, UID/PID check and system-manager lookup under a
+hardened system unit. The actual trial and PID 1 poweroff authorization
+still require separate approvals. See [owner procedures](OWNER-QUALIFICATION.md).
 
-The policy and service files ship as **examples** and the installer never
-provisions them. A future owner-approved deployment would put the
-reviewed files in root-controlled systemd and polkit directories. It must
-review effective unit overrides and group permissions, use root-controlled
-policy and adapter code, and verify live authorization using a harmless
-substitute unit first. `validate --host-deployment` checks the dedicated
-identity, ownership and noninteractive policy authorization before
-installation. Keep production hooks and externally sourced executables
-out of the authorized service identity unless separately reviewed. Any
-process running as that identity has the same narrowly scoped broker
-authorization. Notification service credentials and beeper credentials
-carry no broker authorization. No NUT-managed broker is provided.
-[systemd D-Bus interface](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html) · [polkit rules](https://polkit.pages.freedesktop.org/polkit/polkit.8.html)
+## Status and containment
 
-Rejected or broken operator configuration starts the validated observation
-profile and emits a critical journal event and a status flag. The fallback
-uses separate safety state and strips notification effects. Its telemetry
-endpoint comes from the installation's known-good dry-run profile. A
-missing or invalid fallback makes startup fail visibly. Deployment
-qualification for Obtuse includes dry-run use and harmless policy,
-configuration and request fixtures. End-to-end live authorization and OS
-poweroff remain separate approvals.
+The daemon keeps the requested profile when a runtime prerequisite fails.
+It explicitly reports requested, available and effective capabilities,
+failure reasons, last verification and action failures. Its routine
+telemetry continues, and configured critical notifications can report the
+fault. An invalid profile causes visible startup failure. The installer
+validates a replacement before switching a working deployment.
+
+Live hooks use one transient systemd user service per workload identity.
+The cgroup covers detached and double-forked descendants. The worker
+enforces a deadline and requests unit stop on cancellation. No weaker
+production fallback is permitted. Hooks are trusted operator code. The
+unprivileged transient mechanism uses the manager's identity, rejects
+mismatched uid/gid and cannot undo an operation already delegated to
+another service or host. Privileged hooks and externally delegated work
+need their own independently reviewed containment.

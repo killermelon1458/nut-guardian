@@ -60,3 +60,10 @@ and observed hardware behavior under approved electrical conditions. Stop
 after unexpected results. Keep auto-disable inactive until the operator
 qualifies that behavior. No utility disconnection, self-test or live alarm
 command was performed during initial qualification.
+
+For 0.3.0 hardware qualification, explicitly set `beeper = "live"` under
+`[capabilities]`, with `host_shutdown = "disabled"` and
+`ups_output = "disabled"` for the isolated trial. Use
+`beeper = "simulated"` for approved test fixtures. Shipped production
+profiles do not acquire new live alarm privileges on upgrade. See the
+[owner qualification procedures](OWNER-QUALIFICATION.md).

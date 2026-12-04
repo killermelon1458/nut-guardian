@@ -145,22 +145,18 @@ acquires healthy telemetry and records no new commitment based on old state.
 Compare watchdog timestamps, runtime and durable generation, and archive
 paths. Reboot testing and physical outage testing are separate qualifications.
 
-## Separately authorized system deployment
+## Independent activation
 
-The system installer defaults to dry run. For a future reviewed armed
-system deployment the owner must separately provision the broker and
-polkit rule, review the effective unit and approve the profile. The
-installer validates the profile and broker authorization under the
-dedicated service identity before replacing files.
+The default installer mode validates dry run. Use `--mode observation` for
+a reviewed profile with selected live notification, alarm or contained
+external effects and with live host and UPS output control disabled.
+The installer preserves the current operator TOML. Review and replace
+an existing profile explicitly after validation. The approved host-mode
+installer checks the dedicated identity, root paths, telemetry and recorded
+harmless trial prerequisites before switching artifacts, then verifies
+current host broker availability under the actual service.
 
-```sh
-./deploy/install.sh --system --mode host_shutdown \
-    --profile /absolute/path/to/approved-host.toml \
-    --fallback-profile /absolute/path/to/validated-dry-profile.toml
-```
-
-This invocation preserves an existing operator profile. A planned mode
-change on an existing system needs a separately reviewed profile update.
-A rollback to 0.1.0 is supported only in dry run. Preserve the latest
-state files and the pre-upgrade backup while rolling back. A live-to-dry
-fallback uses its own state and has no automatic notification effects.
+See [owner qualification](OWNER-QUALIFICATION.md) for scoped activation,
+exact trial unit commands and rollback. An installer rollback restores
+previous installed assets. Keep its private state and operator config
+snapshots when evaluating a downgrade.

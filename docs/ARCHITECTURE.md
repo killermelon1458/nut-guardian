@@ -21,8 +21,10 @@ DNS lookup in acquisition. Remote telemetry is cleartext NUT. Use a trusted
 network or independently managed tunnel. Audible commands require localhost.
 
 Serde, serde_json and TOML provide checked structured parsing and encoding.
-Nix exposes safe Unix clock, process and file operations. The application
-contains no unsafe blocks, uses no async runtime, and uses no database. The
+Nix exposes safe Unix clock, process and file operations. The application uses no async runtime or database. Narrow libc calls
+read Unix peer credentials, open a bounded nonblocking broker socket and
+set kernel process protections. The surrounding Rust owns descriptors and
+checks syscall results. The
 Cargo.lock file captures transitive versions. Rust 1.85.1 is the tested minimum.
 Worker and writer queues have fixed capacities. Dropped work generates audit
 records where the logging queue has space. The worker timers and shutdown
@@ -31,9 +33,11 @@ dispatch are independent of alert-provider performance.
 State writes use one worker and generation-ordered snapshots. The worker
 writes and syncs two independently replaceable mode-0600 files in the state
 directory. A one-slot mailbox keeps the latest snapshot while disk is slow
-and prevents an older generation from overwriting a newer one. A separate
-same-boot checkpoint uses atomic replacement in the systemd runtime tmpfs
-and survives watchdog and process restarts. It avoids synchronous durable
+and prevents an older generation from overwriting a newer one. Two same-boot checkpoints use atomic replacement in the systemd runtime
+tmpfs. Either can survive process restart and loss of the other. Loss of
+both with same-boot durable state is an explicit degradation. The runtime
+preserves recoverable battery evidence and deadline, invalidates stale
+online evidence, and quarantines recovery until administrative review. It avoids synchronous durable
 storage. Status, audit, and the broker lifecycle expose actual dispatch,
 decision and worker-start timestamps individually. Continued observation
 and protection are possible when the durable writer is failed or blocked.
@@ -74,10 +78,12 @@ cargo build --release --locked --offline
 ./deploy/build.sh
 host=$(rustc -vV | sed -n 's/^host: //p')
 rust_lld="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$rust_lld"
 export CARGO_TARGET_ARM_UNKNOWN_LINUX_MUSLEABIHF_LINKER="$rust_lld"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$rust_lld"
-./deploy/build.sh arm-unknown-linux-musleabihf
-./deploy/build.sh aarch64-unknown-linux-musl
+cargo build --locked --offline --release --target x86_64-unknown-linux-musl
+cargo build --locked --offline --release --target arm-unknown-linux-musleabihf
+cargo build --locked --offline --release --target aarch64-unknown-linux-musl
 readelf -h -A target/arm-unknown-linux-musleabihf/release/nut-guardian
 ```
 

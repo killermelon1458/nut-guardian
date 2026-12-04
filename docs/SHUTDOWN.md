@@ -103,3 +103,26 @@ original native monitor stays masked. Host poweroff, UPS output shutdown,
 utility restoration and BIOS AC recovery are distinct events that need
 their own qualification.
 [NUT 2.8.1 upsmon](https://github.com/networkupstools/nut/blob/v2.8.1/clients/upsmon.c) · [NUT upssched](https://networkupstools.org/docs/man/upssched.html)
+
+## Shutdown progression in 0.3.0
+
+Decision, commitment, dispatch, acceptance, rejection, ambiguity, retry and
+terminal failure are separate states. Each series has at most
+`shutdown.attempts` dispatches spaced by `retry_secs`. A positive receipt is
+acceptance of a request to PID 1. If Guardian is still running after
+`accepted_watch_secs` (default 600), the daemon reports unconfirmed
+progress. Only a subsequently approved administrative retry or applicable
+broker recovery can reopen an accepted sequence. A material emergency can
+reopen a failed sequence. The defaults allow three total series per boot
+with at least 30 seconds from the previous series start. Duplicate or late
+receipts remain inert. Administrative `retry-shutdown` requests are written
+to the private runtime path and are still subject to commitment and budget.
+
+Once committed, a failed or uncertain dispatch never reopens recovery or
+preparation, and escalation retains the original deadline. The pre-dispatch
+critical checkpoint reserves the attempt in two files on runtime tmpfs.
+Durable storage never gates dispatch. After loss of all state copies, exact
+attempt history and prior power evidence are unknowable. Broker requests
+target an idempotent systemd unit transaction and acknowledgments cannot
+prove final host poweroff. No check of completed poweroff can run on that
+powered-off host.
