@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Optional JSON stdin notification adapter for Pushover and PythonEmailNotify."""
 import argparse
+from contextlib import redirect_stderr, redirect_stdout
 import json
 import os
 from pathlib import Path
@@ -17,12 +18,17 @@ PUSH_KEYS = ("NOTIFY_PUSHOVER_APP_TOKEN", "NOTIFY_PUSHOVER_MALACHI_USER_KEY")
 LINE = re.compile(r"""(?:export\s+)?([A-Z][A-Z_0-9]*)\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#]+))\s*(?:\#.*)?""")
 
 
-def private_file(path):
+def open_private(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
-        meta = os.fstat(stream.fileno())
-        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
-            raise ValueError("credential file is not private")
+    meta = os.fstat(descriptor)
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
+        os.close(descriptor)
+        raise ValueError("credential file is not private")
+    return descriptor
+
+
+def private_file(path):
+    with os.fdopen(open_private(path), "r", encoding="utf-8") as stream:
         data = stream.read(32769)
     if len(data) > 32768:
         raise ValueError("credential file is too large")
@@ -46,6 +52,23 @@ def credentials(path, keys):
     return result
 
 
+def source_email_environment(path, simulated_decision):
+    # Bash reads the already validated file descriptor. Standard input still
+    # carries Guardian's event. Shell and library output must stay private.
+    descriptor = open_private(path)
+    os.set_inheritable(descriptor, True)
+    fields = " ".join(f'"${{{key}:?}}"' for key in EMAIL_KEYS)
+    os.execve("/bin/bash", [
+        "/bin/bash", "--noprofile", "--norc", "-c",
+        'exec 2>/dev/null; source "$1" >/dev/null || exit 1; '
+        'credential_fd=${1##*/}; exec {credential_fd}<&-; '
+        f'''exec 3< <(printf '%s\\0' {fields}); '''
+        'shift; adapter=$1; shift; exec -c /usr/bin/python3 "$adapter" email --email-descriptor 3 "$@"',
+        "guardian-email", f"/dev/fd/{descriptor}", str(Path(__file__).resolve()),
+        *(["--simulated-decision"] if simulated_decision else []),
+    ], {"PATH": "/usr/bin:/bin", "HOME": str(Path.home())})
+
+
 def message(payload):
     event = payload["event"]
     title = f'NUT Guardian {payload["host"]} {event["rule"]}'
@@ -58,11 +81,14 @@ def message(payload):
 def deliver(channel, values, payload):
     title, body, severity = message(payload)
     if channel == "email":
-        from python_email_notify import EmailSender
-        sender = EmailSender(smtp_server=values[EMAIL_KEYS[0]], port=int(values[EMAIL_KEYS[1]]),
-                             login=values[EMAIL_KEYS[2]], password=values[EMAIL_KEYS[3]],
-                             default_recipient=values[EMAIL_KEYS[4]])
-        return bool(sender.sendEmail(title, body))
+        os.environ["PYTHON_EMAIL_NOTIFY_ENABLE_LOGGING"] = "0"
+        os.environ.pop("PYTHON_EMAIL_NOTIFY_LOG_DIR", None)
+        with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+            from python_email_notify import EmailSender
+            sender = EmailSender(smtp_server=values[EMAIL_KEYS[0]], port=int(values[EMAIL_KEYS[1]]),
+                                 login=values[EMAIL_KEYS[2]], password=values[EMAIL_KEYS[3]],
+                                 default_recipient=values[EMAIL_KEYS[4]])
+            return bool(sender.sendEmail(title, body))
     priority = 1 if severity == "critical" else 0
     data = urlencode({"token": values[PUSH_KEYS[0]], "user": values[PUSH_KEYS[1]],
                       "title": title[:250], "message": body[:1024], "priority": priority}).encode()
@@ -73,16 +99,39 @@ def deliver(channel, values, payload):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("channel", choices=("email", "pushover"))
-    parser.add_argument("--credentials", type=Path, required=True)
+    sources = parser.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--credentials", type=Path)
+    sources.add_argument("--shell-env", type=Path, help="source the trusted email export file")
+    sources.add_argument("--email-descriptor", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--simulated-decision", action="store_true",
+                        help="label the current simulated shutdown decision")
     args = parser.parse_args()
     try:
+        if args.shell_env or args.email_descriptor is not None:
+            if args.channel != "email":
+                return 1
+            if args.shell_env:
+                source_email_environment(args.shell_env, args.simulated_decision)
         raw = sys.stdin.buffer.read(MAX_CONTEXT + 1)
         if len(raw) > MAX_CONTEXT:
             return 1
         payload = json.loads(raw)
         if payload["version"] != 1:
             return 1
-        values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
+        if args.simulated_decision:
+            phase = (payload.get("snapshot") or {}).get("phase")
+            label = ("Simulated shutdown committed." if phase == "shutdown_committed" else
+                     "Simulated shutdown policy triggered. Commitment has not been confirmed.")
+            payload["message"] = f"{label} No actual host shutdown requested.\n{payload['message']}"
+        if args.email_descriptor is not None:
+            with os.fdopen(args.email_descriptor, "rb") as stream:
+                fields = stream.read(32769).split(b"\0")
+            if (len(fields) != len(EMAIL_KEYS) + 1 or fields[-1]
+                    or any(not value for value in fields[:-1])):
+                return 1
+            values = dict(zip(EMAIL_KEYS, (field.decode() for field in fields[:-1])))
+        else:
+            values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
         return 0 if deliver(args.channel, values, payload) else 1
     except Exception:
         # A provider response can contain request details. Emit no credentials or transport payload.

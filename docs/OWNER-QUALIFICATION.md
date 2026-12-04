@@ -14,46 +14,29 @@ runtime="$XDG_RUNTIME_DIR/nut-guardian"
 
 ## 1. Pushover test delivery
 
-In a private copy of the profile, set `[capabilities] pushover = "live"`
-and `host_shutdown = "disabled"`. Provision the existing Pushover token
-and recipient in a mode-0600 file as documented in Operations. Configure:
-
-```toml
-[actions.test_push]
-kind = "notify"
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/nut-guardian/pushover.json"], timeout_ms = 10000 }
-```
+On Obtuse, use the configured `pushover_test` action. It reads the existing
+Agent Notify JSON using the Guardian adapter.
 
 ```sh
-"$app" --config "$trial_profile" validate --observation
-"$app" --config "$trial_profile" notify-test test_push
+"$app" --config "$cfg" notify-test pushover_test
 ```
 
-Run as the owner after confirming the test recipient. Verify adapter
-acceptance and independent receipt on the recipient's device. A timeout,
-authorization error or missing receipt leaves delivery unqualified.
-Stop after the test and archive or delete the private trial profile.
-The operation sends one real message and does not change the service.
+Verify provider acceptance and independent receipt on the device. No
+configuration change or Guardian service restart is required for this test.
 
 ## 2. PythonEmailNotify test delivery
 
-Use a private trial copy with `email = "live"` and
-`host_shutdown = "disabled"`. Verify that the service's Python supports
-`from python_email_notify import EmailSender`. Point a separate
-`test_mail` action at the packaged `notify.py`, using `email` as its first
-argument and `--credentials /home/obtuse/.config/obtuse/env` as the
-remaining arguments. Confirm the private file is owner-readable mode 0600
-and has the literal keys documented in the adapter. Then run:
+On Obtuse, use the configured `email_test` action. It sources the existing
+trusted Bash export file through the Guardian adapter and uses the installed
+PythonEmailNotify library and its global default recipient.
 
 ```sh
-/usr/bin/python3 -c 'from python_email_notify import EmailSender'
-"$app" --config "$trial_profile" validate --observation
-"$app" --config "$trial_profile" notify-test test_mail
+"$app" --config "$cfg" notify-test email_test
 ```
 
-Verify SMTP acceptance and actual inbox receipt. Report a reject, timeout
-or absent inbox message. This sends one email without changing the service.
-Archive or delete the trial copy. The adapter does not print credentials.
+Verify SMTP acceptance and actual inbox receipt. The adapter suppresses
+credential-bearing diagnostics. See [Obtuse integration](OBTUSE-NOTIFICATIONS.md)
+for setup, credential paths and rollback.
 
 ## 3. Live notifications with shutdown simulated
 

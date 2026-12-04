@@ -59,6 +59,9 @@ printf '%s\n' '{"wall_ms":1,"raw":{"ups.status":"OB LB"},"error":null}' |
 
 ## Notifications
 
+For the active Obtuse setup, credential reuse, event policy and exact test
+commands, see [Obtuse live notifications](OBTUSE-NOTIFICATIONS.md).
+
 The default profiles emit notification events to configured audit outputs.
 To add delivery, define one `notify` action per channel, append either or
 both to each applicable rule, and use separate alert-only rules for bounded
@@ -75,11 +78,12 @@ Example Obtuse email action (create or edit as part of a full TOML file):
 kind = "notify"
 retries = 1
 template = "{host} / {ups} / {rule} / {severity}\n{snapshot}"
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--credentials", "/home/obtuse/.config/obtuse/env"], timeout_ms = 10000 }
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env"], timeout_ms = 10000 }
 ```
 
-PythonEmailNotify is optional. Its standard Obtuse environment file is read
-as literal assignments. The adapter supports the existing Pushover private
+PythonEmailNotify is optional. Generic profiles may use literal assignments.
+The active Obtuse profile instead sources the shared Bash export file at
+runtime via `--shell-env`. The adapter supports the existing Pushover private
 JSON with `pushover.token` and `pushover.user`, or the documented legacy
 `NOTIFY_PUSHOVER_APP_TOKEN` and `NOTIFY_PUSHOVER_MALACHI_USER_KEY` in a
 private file. Select `pushover` in argv and supply the credential path.
