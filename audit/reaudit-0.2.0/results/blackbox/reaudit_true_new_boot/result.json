@@ -1,0 +1,77 @@
+{
+  "guarantee": "history never authorizes shutdown on a new boot; genuine outage on the new boot still does",
+  "boots": [
+    {
+      "boot": 2,
+      "telemetry": "OL",
+      "files_changed": [
+        "state.json",
+        "state.backup.json",
+        "runtime/safety.json",
+        "runtime/status.json"
+      ],
+      "commits": 0,
+      "first_commit_s": null,
+      "rule": null,
+      "previous_boot_recorded": true,
+      "warnings": []
+    },
+    {
+      "boot": 3,
+      "telemetry": "OL",
+      "files_changed": [
+        "state.json",
+        "state.backup.json",
+        "runtime/safety.json",
+        "runtime/status.json"
+      ],
+      "commits": 0,
+      "first_commit_s": null,
+      "rule": null,
+      "previous_boot_recorded": true,
+      "warnings": []
+    },
+    {
+      "boot": 4,
+      "telemetry": "OB",
+      "files_changed": [
+        "state.json",
+        "state.backup.json",
+        "runtime/safety.json",
+        "runtime/status.json"
+      ],
+      "commits": 1,
+      "first_commit_s": 30.0,
+      "rule": "sustained_outage",
+      "previous_boot_recorded": true,
+      "warnings": [
+        "action_dispatched",
+        "message",
+        "preparation_started",
+        "rule_activated",
+        "shutdown_committed"
+      ]
+    },
+    {
+      "boot": 5,
+      "telemetry": "unavailable",
+      "files_changed": [
+        "state.json",
+        "state.backup.json",
+        "runtime/safety.json",
+        "runtime/status.json"
+      ],
+      "commits": 0,
+      "first_commit_s": null,
+      "rule": null,
+      "previous_boot_recorded": true,
+      "warnings": [
+        "communication_degraded",
+        "message",
+        "rule_activated"
+      ]
+    }
+  ],
+  "note": "boot 5 (no telemetry) shows no protection without unknown_power_shutdown_secs",
+  "held": true
+}

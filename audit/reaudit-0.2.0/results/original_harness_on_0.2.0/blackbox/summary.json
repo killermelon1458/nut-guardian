@@ -1,0 +1,190 @@
+{
+  "fsync": {
+    "commit": {
+      "arrival_minus_t0": 30003,
+      "record_boot_ms_minus_t0": 30003,
+      "rule": "sustained_outage"
+    },
+    "fsync_delay_ms": 8000,
+    "guarantee": "shutdown request is not delayed by slow persistence",
+    "held": true
+  },
+  "hook": {
+    "commit": {
+      "arrival_minus_t0": 31017,
+      "record_boot_ms_minus_t0": 31002,
+      "rule": "sustained_outage"
+    },
+    "guarantee": "hung critical hook cannot extend the deadline; it is killed at commitment",
+    "held": true,
+    "hook_started": true,
+    "hook_survived_commit": false
+  },
+  "journal": {
+    "events_jsonl_records_while_stalled": 16,
+    "guarantee": "a stalled journal does not delay protection",
+    "held": true,
+    "phase": "shutdown_committed",
+    "side_effect": "file audit (events/text/telemetry) also stalls: single logging thread",
+    "state_committed_after_ms": 30068
+  },
+  "new_boot": {
+    "boots": [
+      {
+        "commits_on_healthy_OL": 0,
+        "persisted_committed": true,
+        "persisted_outage_ms": 36761558,
+        "rules": []
+      },
+      {
+        "commits_on_healthy_OL": 0,
+        "persisted_committed": true,
+        "persisted_outage_ms": 36761558,
+        "rules": []
+      },
+      {
+        "commits_on_healthy_OL": 0,
+        "persisted_committed": true,
+        "persisted_outage_ms": 36761558,
+        "rules": []
+      }
+    ],
+    "guarantee": "a reboot on restored utility power does not commit a new shutdown",
+    "held": true,
+    "initial_commits": 1
+  },
+  "no_retry": {
+    "guarantee": "a failed or interrupted shutdown request is retried while on battery",
+    "held": true,
+    "phase_after_restart": "shutdown_failed",
+    "results": [
+      "shutdown unarmed",
+      "shutdown unarmed",
+      "shutdown unarmed",
+      "shutdown unarmed",
+      "shutdown unarmed"
+    ],
+    "shutdown_dispatches_over_32s_and_restart": 5
+  },
+  "notify": {
+    "commit": {
+      "arrival_minus_t0": 30002,
+      "record_boot_ms_minus_t0": 30002,
+      "rule": "sustained_outage"
+    },
+    "dry_run_notification_process_spawned": true,
+    "guarantee": "slow notifications do not delay protective actions",
+    "held": true
+  },
+  "protocol": {
+    "close": {
+      "commit": {
+        "arrival_minus_t0": 11003,
+        "record_boot_ms_minus_t0": 11003,
+        "rule": "comms_lost_on_battery"
+      },
+      "expected": "comms_lost_on_battery about 10 s after degradation",
+      "held": true,
+      "max_status_age_ms": 2000
+    },
+    "contradictory": {
+      "commit": {
+        "arrival_minus_t0": 11002,
+        "record_boot_ms_minus_t0": 11002,
+        "rule": "comms_lost_on_battery"
+      },
+      "expected": "comms_lost_on_battery about 10 s after degradation",
+      "held": true,
+      "max_status_age_ms": 2000
+    },
+    "fragmented": {
+      "commit": {
+        "arrival_minus_t0": 31177,
+        "record_boot_ms_minus_t0": 31176,
+        "rule": "sustained_outage"
+      },
+      "expected": "outage rule at 30 s",
+      "held": true,
+      "max_status_age_ms": 1999
+    },
+    "garbage": {
+      "commit": {
+        "arrival_minus_t0": 11004,
+        "record_boot_ms_minus_t0": 11003,
+        "rule": "comms_lost_on_battery"
+      },
+      "expected": "comms_lost_on_battery about 10 s after degradation",
+      "held": true,
+      "max_status_age_ms": 2000
+    },
+    "hang": {
+      "commit": {
+        "arrival_minus_t0": 11816,
+        "record_boot_ms_minus_t0": 11816,
+        "rule": "comms_lost_on_battery"
+      },
+      "expected": "comms_lost_on_battery about 10 s after degradation",
+      "held": true,
+      "max_status_age_ms": 2499
+    },
+    "stale": {
+      "commit": {
+        "arrival_minus_t0": 11003,
+        "record_boot_ms_minus_t0": 11003,
+        "rule": "comms_lost_on_battery"
+      },
+      "expected": "comms_lost_on_battery about 10 s after degradation",
+      "held": true,
+      "max_status_age_ms": 2000
+    }
+  },
+  "restart_storm": {
+    "commit": {
+      "arrival_minus_t0": 31004,
+      "record_boot_ms_minus_t0": 31004,
+      "rule": "prepare_on_battery"
+    },
+    "guarantee": "deadline preserved across 4 SIGKILL restarts",
+    "held": true
+  },
+  "state": {
+    "corrupt": {
+      "commit_after_restart": {
+        "arrival_minus_t0": 10003,
+        "record_boot_ms_minus_t0": 10003,
+        "rule": "comms_lost_on_battery"
+      },
+      "guarantee": "communication loss after a confirmed outage still leads to shutdown after restart",
+      "held": true,
+      "startup_warnings": [
+        "state_unavailable",
+        "state_unavailable"
+      ]
+    },
+    "deleted": {
+      "commit_after_restart": {
+        "arrival_minus_t0": 10003,
+        "record_boot_ms_minus_t0": 10003,
+        "rule": "comms_lost_on_battery"
+      },
+      "guarantee": "communication loss after a confirmed outage still leads to shutdown after restart",
+      "held": true,
+      "startup_warnings": [
+        "state_unavailable",
+        "state_unavailable"
+      ]
+    },
+    "intact": {
+      "commit_after_restart": {
+        "arrival_minus_t0": 10004,
+        "record_boot_ms_minus_t0": 10003,
+        "rule": "comms_lost_on_battery"
+      },
+      "guarantee": "communication loss after a confirmed outage still leads to shutdown after restart",
+      "held": true,
+      "startup_warnings": [
+        "state_unavailable"
+      ]
+    }
+  }
+}

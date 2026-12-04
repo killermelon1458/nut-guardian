@@ -1,0 +1,8 @@
+# pkcheck probe as uid 1000 (read-only polkit query of own process; no prompt)
+Error checking for authorization org.freedesktop.systemd1.manage-units: GDBus.Error:org.freedesktop.PolicyKit1.Error.NotAuthorized: Only trusted callers (e.g. uid 0 or an action owner) can use CheckAuthorization() and pass details
+exit=127
+# same query without details
+polkit\56retains_authorization_after_challenge=1
+Authorization requires authentication and -u wasn't passed.
+exit=2
+pkaction version 124

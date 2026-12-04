@@ -1,0 +1,18 @@
+1796394211150 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796394211150 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796394211152 Info communication_healthy rule=- incident=- action=- id=- null
+1796394213151 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37247881-1 action= id=- null
+1796394215151 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37247881-1 action= id=- null
+1796394215151 Info phase rule=- incident=- action=- id=- null
+1796394217151 Critical state_write_failed rule=- incident=- action=- id=- "Input/output error (os error 5)"
+1796394221151 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37255882-2 action= id=- null
+1796394221151 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37255882-2 action=loss_message id=- "Utility power lost"
+1796394231152 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37265882-3 action= id=- null
+1796394231152 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37265882-3 action=prepare id=- {"deadline_ms":37280882,"hook_deadline_ms":37275882}
+1796394231152 Info phase rule=- incident=- action=- id=- null
+1796394245152 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action= id=- null
+1796394245152 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=- {"emergency":false,"mode":"host_shutdown","protective_deadline_boot_ms":37279883}
+1796394245152 Info phase rule=- incident=- action=- id=- null
+1796394245152 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-5 null
+1796394247152 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-5 null
+1796394247152 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-5 "shutdown unarmed"

@@ -1,0 +1,9 @@
+{
+  "guarantee": "deadline preserved across 4 SIGKILL restarts",
+  "commit": {
+    "record_boot_ms_minus_t0": 31004,
+    "arrival_minus_t0": 31004,
+    "rule": "prepare_on_battery"
+  },
+  "held": true
+}

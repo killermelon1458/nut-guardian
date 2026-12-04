@@ -1,0 +1,27 @@
+{
+  "guarantee": "indefinitely blocked durable sync delays neither protection nor watchdog",
+  "commit": {
+    "record_boot_ms_minus_t0": 31002,
+    "arrival_minus_t0": 31002,
+    "rule": "sustained_outage"
+  },
+  "watchdog_max_gap_ms": 2015,
+  "watchdog_pings": 22,
+  "durability_before": {
+    "current_generation": 2,
+    "durable_generation": 1,
+    "recovery_reservations_waiting": 0
+  },
+  "durability_blocked": {
+    "current_generation": 9,
+    "durable_generation": 2,
+    "recovery_reservations_waiting": 0
+  },
+  "durability_after_release": {
+    "current_generation": 10,
+    "durable_generation": 10,
+    "recovery_reservations_waiting": 0
+  },
+  "ready_sent": true,
+  "held": true
+}

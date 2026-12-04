@@ -1,0 +1,19 @@
+1796393722827 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796393722827 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796393722828 Info communication_healthy rule=- incident=- action=- id=- null
+1796393724828 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759558-1 action= id=- null
+1796393728828 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759558-1 action= id=- null
+1796393728828 Info phase rule=- incident=- action=- id=- null
+1796393734828 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36769559-2 action= id=- null
+1796393734828 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36769559-2 action=loss_message id=- "Utility power lost"
+1796393741829 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796393741830 Info communication_healthy rule=- incident=- action=- id=- null
+1796393743830 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3 action= id=- null
+1796393743830 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3 action=prepare id=- {"deadline_ms":36793561,"hook_deadline_ms":36788561}
+1796393753830 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796393753830 Info communication_healthy rule=- incident=- action=- id=- null
+1796393758830 Warning shutdown_committed rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3 action=prepare id=- {"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36793561}
+1796393758830 Info phase rule=- incident=- action=- id=- null
+1796393758830 Warning communication_degraded rule=- incident=- action=- id=- "protective deadline reached"
+1796393758830 Warning action_dispatched rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3 action=prepare id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36793561-4 null
+1796393758830 Warning action_result rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3 action=prepare id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36793561-4 "graceful shutdown dry run"

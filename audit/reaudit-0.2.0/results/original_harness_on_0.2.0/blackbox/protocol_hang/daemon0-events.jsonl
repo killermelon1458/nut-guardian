@@ -1,0 +1,12 @@
+{"boot_ms":36847635,"detail":"no previous safety state was found","event":"state_unavailable","severity":"warning","wall_ms":1796393812904}
+{"boot_ms":36847635,"detail":{"mode":"dry_run","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796393812904}
+{"boot_ms":36847635,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796393812904}
+{"action":"","boot_ms":36849635,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36849635-1","rule":"confirm_online","severity":"info","wall_ms":1796393814904}
+{"action":"","boot_ms":36851635,"detail":null,"event":"rule_recovered","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36849635-1","rule":"confirm_online","severity":"info","wall_ms":1796393816904}
+{"boot_ms":36851635,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796393816904}
+{"boot_ms":36856449,"detail":"Resource temporarily unavailable (os error 11)","event":"communication_degraded","severity":"warning","wall_ms":1796393821718}
+{"action":"","boot_ms":36866449,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36866449-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393831718}
+{"action":"graceful","boot_ms":36866449,"detail":{"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36866449},"event":"shutdown_committed","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36866449-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393831718}
+{"boot_ms":36866449,"event":"phase","from":"abnormal","severity":"info","to":"shutdown_committed","wall_ms":1796393831718}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36866449-3","boot_ms":36866449,"dispatch_boot_ms":36866449,"dispatch_wall_ms":1796393831718,"event":"action_dispatched","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36866449-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393831718}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36866449-3","boot_ms":36866449,"detail":"graceful shutdown dry run","event":"action_result","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36866449-2","outcome":"simulated","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393831718}

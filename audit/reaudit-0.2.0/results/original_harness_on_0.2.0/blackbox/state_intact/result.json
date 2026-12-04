@@ -1,0 +1,12 @@
+{
+  "guarantee": "communication loss after a confirmed outage still leads to shutdown after restart",
+  "commit_after_restart": {
+    "record_boot_ms_minus_t0": 10003,
+    "arrival_minus_t0": 10004,
+    "rule": "comms_lost_on_battery"
+  },
+  "startup_warnings": [
+    "state_unavailable"
+  ],
+  "held": true
+}

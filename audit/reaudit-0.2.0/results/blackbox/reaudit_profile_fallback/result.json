@@ -1,0 +1,21 @@
+{
+  "characterization": "live system profile rejected at service start",
+  "mode": "dry_run",
+  "profile_fallback": true,
+  "fallback_events": [
+    [
+      "critical",
+      "host broker requires the dedicated nut-guardian account"
+    ]
+  ],
+  "shutdown_results_during_OB_LB": [
+    "emergency shutdown dry run"
+  ],
+  "operator_notification_sent": false,
+  "ready_sent": true,
+  "state_root_used": [
+    "state/observation/state.backup.json",
+    "state/observation/state.json"
+  ],
+  "held": null
+}

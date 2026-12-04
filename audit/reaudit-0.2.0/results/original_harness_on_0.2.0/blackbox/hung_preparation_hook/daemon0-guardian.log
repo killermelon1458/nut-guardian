@@ -1,0 +1,17 @@
+1796393722829 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796393722829 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796393722830 Info communication_healthy rule=- incident=- action=- id=- null
+1796393724830 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759560-1 action= id=- null
+1796393726830 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759560-1 action= id=- null
+1796393726830 Info phase rule=- incident=- action=- id=- null
+1796393732830 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36767561-2 action= id=- null
+1796393732830 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36767561-2 action=loss_message id=- "Utility power lost"
+1796393742830 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777561-3 action= id=- null
+1796393742830 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777561-3 action=prepare id=- {"deadline_ms":36792561,"hook_deadline_ms":36787561}
+1796393742830 Info phase rule=- incident=- action=- id=- null
+1796393742830 Warning action_dispatched rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777561-3 action=prepare id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777561-5 null
+1796393752831 Warning action_result rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777561-3 action=prepare id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777561-4 "action timeout, cancellation or invalid pipe"
+1796393756831 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791562-6 action= id=- null
+1796393756831 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791562-6 action=graceful id=- {"emergency":false,"mode":"host_shutdown","protective_deadline_boot_ms":36791562}
+1796393756831 Info phase rule=- incident=- action=- id=- null
+1796393756831 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791562-6 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791562-7 null

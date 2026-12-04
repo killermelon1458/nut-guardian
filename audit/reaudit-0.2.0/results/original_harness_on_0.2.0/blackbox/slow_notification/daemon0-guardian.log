@@ -1,0 +1,17 @@
+1796393722827 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796393722827 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796393722829 Info communication_healthy rule=- incident=- action=- id=- null
+1796393724828 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759559-1 action= id=- null
+1796393726828 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759559-1 action= id=- null
+1796393726828 Info phase rule=- incident=- action=- id=- null
+1796393732828 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36767559-2 action= id=- null
+1796393732828 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36767559-2 action=loss_message id=- "Utility power lost"
+1796393732828 Warning action_dispatched rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36767559-2 action=slow_notify id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36767559-3 null
+1796393742829 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777559-4 action= id=- null
+1796393742829 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777559-4 action=prepare id=- {"deadline_ms":36792559,"hook_deadline_ms":36787559}
+1796393742829 Info phase rule=- incident=- action=- id=- null
+1796393756829 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791560-5 action= id=- null
+1796393756829 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791560-5 action=graceful id=- {"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36791560}
+1796393756829 Info phase rule=- incident=- action=- id=- null
+1796393756829 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791560-5 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791560-6 null
+1796393756829 Critical action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791560-5 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36791560-6 "graceful shutdown dry run"

@@ -1,0 +1,12 @@
+1796393832316 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796393832316 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796393832316 Info communication_healthy rule=- incident=- action=- id=- null
+1796393834316 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36869047-1 action= id=- null
+1796393836316 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36869047-1 action= id=- null
+1796393836316 Info phase rule=- incident=- action=- id=- null
+1796393840317 Warning communication_degraded rule=- incident=- action=- id=- "NUT disconnected"
+1796393850317 Critical rule_activated rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2 action= id=- null
+1796393850317 Critical shutdown_committed rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2 action=graceful id=- {"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36885048}
+1796393850317 Info phase rule=- incident=- action=- id=- null
+1796393850317 Critical action_dispatched rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-3 null
+1796393850317 Critical action_result rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-3 "graceful shutdown dry run"

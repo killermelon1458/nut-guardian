@@ -1,0 +1,28 @@
+1796393722827 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796393722827 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796393722828 Info communication_healthy rule=- incident=- action=- id=- null
+1796393724827 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759558-1 action= id=- null
+1796393726828 Critical rule_activated rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action= id=- null
+1796393726828 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36759558-1 action= id=- null
+1796393726828 Critical shutdown_committed rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=- {"emergency":true,"mode":"host_shutdown","protective_deadline_boot_ms":36761558}
+1796393726828 Info phase rule=- incident=- action=- id=- null
+1796393726828 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-3 null
+1796393728828 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-3 null
+1796393728828 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-3 "shutdown unarmed"
+1796393731827 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36766558-4 null
+1796393731827 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36766558-4 null
+1796393731827 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36766558-4 "shutdown unarmed"
+1796393731827 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36766558-5 action= id=- null
+1796393731827 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36766558-5 action=loss_message id=- "Utility power lost"
+1796393734828 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36769558-6 null
+1796393734828 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36769558-6 null
+1796393734828 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36769558-6 "shutdown unarmed"
+1796393737827 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36772558-7 null
+1796393737827 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36772558-7 null
+1796393737827 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36772558-7 "shutdown unarmed"
+1796393740828 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36775558-8 null
+1796393740828 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36775558-8 null
+1796393740828 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36775558-8 "shutdown unarmed"
+1796393740828 Critical shutdown_terminal_failure rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36761558-2 action=emergency id=- {"attempts":5,"last_result":"request_rejected"}
+1796393740828 Info phase rule=- incident=- action=- id=- null
+1796393742828 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36777559-9 action= id=- null

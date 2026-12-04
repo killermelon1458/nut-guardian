@@ -1,0 +1,11 @@
+1796394211155 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796394211155 Critical profile_fallback rule=- incident=- action=- id=- "host broker requires the dedicated nut-guardian account"
+1796394211155 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796394211156 Info communication_healthy rule=- incident=- action=- id=- null
+1796394213156 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37247886-1 action= id=- null
+1796394215156 Critical rule_activated rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37249886-2 action= id=- null
+1796394215156 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37247886-1 action= id=- null
+1796394215156 Critical shutdown_committed rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37249886-2 action=emergency id=- {"emergency":true,"mode":"dry_run","protective_deadline_boot_ms":37249886}
+1796394215156 Info phase rule=- incident=- action=- id=- null
+1796394215156 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37249886-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37249886-3 null
+1796394215156 Critical action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37249886-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37249886-3 "emergency shutdown dry run"

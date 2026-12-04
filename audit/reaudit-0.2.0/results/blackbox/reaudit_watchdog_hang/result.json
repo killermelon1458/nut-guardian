@@ -1,0 +1,12 @@
+{
+  "characterization": "watchdog-detected hang 5 s before deadline",
+  "hang_started_s": 25.0,
+  "last_ping_before_hang_s": 24.0,
+  "commit": {
+    "record_boot_ms_minus_t0": 48003,
+    "arrival_minus_t0": 48003,
+    "rule": "prepare_on_battery"
+  },
+  "delay_beyond_deadline_ms": 18003,
+  "held": null
+}

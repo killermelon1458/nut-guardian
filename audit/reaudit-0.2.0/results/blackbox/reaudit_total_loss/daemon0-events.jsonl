@@ -1,0 +1,14 @@
+{"boot_ms":37245882,"detail":"no previous safety state was found","event":"state_unavailable","severity":"warning","wall_ms":1796394211152}
+{"boot_ms":37245882,"detail":{"mode":"host_shutdown","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796394211152}
+{"boot_ms":37245883,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796394211153}
+{"action":"","boot_ms":37247883,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-37247883-1","rule":"confirm_online","severity":"info","wall_ms":1796394213152}
+{"action":"","boot_ms":37249883,"detail":null,"event":"rule_recovered","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-37247883-1","rule":"confirm_online","severity":"info","wall_ms":1796394215152}
+{"boot_ms":37249883,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796394215152}
+{"action":"","boot_ms":37255883,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-37255883-2","rule":"utility_lost","severity":"warning","wall_ms":1796394221153}
+{"action":"loss_message","boot_ms":37255883,"detail":"Utility power lost","event":"message","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-37255883-2","rule":"utility_lost","severity":"warning","wall_ms":1796394221153}
+{"boot_ms":37261886,"detail":"all durable state copies are missing, incompatible or unreadable","event":"state_unavailable","severity":"warning","wall_ms":1796394227155}
+{"boot_ms":37261886,"detail":{"mode":"host_shutdown","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796394227155}
+{"boot_ms":37261886,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796394227156}
+{"boot_ms":37261886,"detail":"NUT disconnected","event":"communication_degraded","severity":"warning","wall_ms":1796394227156}
+{"action":"","boot_ms":37277888,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-37277888-1","rule":"communication_degraded","severity":"warning","wall_ms":1796394243157}
+{"action":"comms_warning","boot_ms":37277888,"detail":"UPS data unavailable for 15 seconds","event":"message","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-37277888-1","rule":"communication_degraded","severity":"warning","wall_ms":1796394243157}

@@ -1,0 +1,8 @@
+1796393722829 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796393731832 Info started rule=- incident=- action=- id=- {"mode":"dry_run","version":"0.2.0"}
+1796393731832 Warning communication_degraded rule=- incident=- action=- id=- "NUT data stale or driver unavailable"
+1796393741833 Critical rule_activated rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36776563-2 action= id=- null
+1796393741833 Critical shutdown_committed rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36776563-2 action=graceful id=- {"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36776563}
+1796393741833 Info phase rule=- incident=- action=- id=- null
+1796393741833 Critical action_dispatched rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36776563-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36776563-3 null
+1796393741833 Critical action_result rule=comms_lost_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-36776563-2 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-36776563-3 "graceful shutdown dry run"

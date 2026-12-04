@@ -1,0 +1,53 @@
+1796394211150 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796394211150 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796394211152 Info communication_healthy rule=- incident=- action=- id=- null
+1796394213151 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37247882-1 action= id=- null
+1796394215151 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37247882-1 action= id=- null
+1796394215151 Info phase rule=- incident=- action=- id=- null
+1796394221151 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37255882-2 action= id=- null
+1796394221151 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37255882-2 action=loss_message id=- "Utility power lost"
+1796394231152 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37265882-3 action= id=- null
+1796394231152 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37265882-3 action=prepare id=- {"deadline_ms":37280882,"hook_deadline_ms":37275882}
+1796394231152 Info phase rule=- incident=- action=- id=- null
+1796394245152 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action= id=- null
+1796394245152 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=- {"emergency":false,"mode":"host_shutdown","protective_deadline_boot_ms":37279883}
+1796394245152 Info phase rule=- incident=- action=- id=- null
+1796394245152 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-5 null
+1796394247152 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-5 null
+1796394247152 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-5 "shutdown unarmed"
+1796394250152 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37284883-6 null
+1796394250152 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37284883-6 null
+1796394250152 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37284883-6 "shutdown unarmed"
+1796394253153 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37287883-7 null
+1796394253153 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37287883-7 null
+1796394253153 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37287883-7 "shutdown unarmed"
+1796394256152 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37290883-8 null
+1796394256152 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37290883-8 null
+1796394256152 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37290883-8 "shutdown unarmed"
+1796394259153 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37293883-9 null
+1796394259153 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37293883-9 null
+1796394259153 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37293883-9 "shutdown unarmed"
+1796394259153 Critical shutdown_terminal_failure rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37279883-4 action=graceful id=- {"attempts":5,"last_result":"request_rejected"}
+1796394261180 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796394261181 Info communication_healthy rule=- incident=- action=- id=- null
+1796394263181 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37297912-10 action= id=- null
+1796394302213 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796394302214 Info communication_healthy rule=- incident=- action=- id=- null
+1796394304214 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37338944-11 action= id=- null
+1796394343246 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796394343247 Info phase rule=- incident=- action=- id=- null
+1796394343247 Info communication_healthy rule=- incident=- action=- id=- null
+1796394349247 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37383977-12 action= id=- null
+1796394349247 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37383977-12 action=loss_message id=- "Utility power lost"
+1796394359247 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37393978-13 action= id=- null
+1796394359247 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37393978-13 action=prepare id=- {"deadline_ms":37408978,"hook_deadline_ms":37403978}
+1796394359247 Info phase rule=- incident=- action=- id=- null
+1796394373248 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37407978-14 action= id=- null
+1796394373248 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37407978-14 action=graceful id=- {"emergency":false,"mode":"host_shutdown","protective_deadline_boot_ms":37407978}
+1796394373248 Info phase rule=- incident=- action=- id=- null
+1796394373248 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37407978-14 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-37407978-15 null
+1796394374270 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.2.0"}
+1796394374271 Info phase rule=- incident=- action=- id=- null
+1796394374271 Warning communication_degraded rule=- incident=- action=- id=- "NUT disconnected"
+1796394390272 Warning rule_activated rule=communication_degraded incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37425002-16 action= id=- null
+1796394390272 Warning message rule=communication_degraded incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-37425002-16 action=comms_warning id=- "UPS data unavailable for 15 seconds"

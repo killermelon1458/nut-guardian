@@ -1,0 +1,10 @@
+{
+  "guarantee": "shutdown request is not delayed by slow persistence",
+  "fsync_delay_ms": 8000,
+  "commit": {
+    "record_boot_ms_minus_t0": 30003,
+    "arrival_minus_t0": 30003,
+    "rule": "sustained_outage"
+  },
+  "held": true
+}

@@ -1,0 +1,8 @@
+{
+  "guarantee": "a stalled journal does not delay protection",
+  "state_committed_after_ms": 30068,
+  "phase": "shutdown_committed",
+  "events_jsonl_records_while_stalled": 16,
+  "held": true,
+  "side_effect": "file audit (events/text/telemetry) also stalls: single logging thread"
+}

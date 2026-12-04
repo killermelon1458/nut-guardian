@@ -1,0 +1,16 @@
+# locked offline builds of HEAD in scratch (8c6aef8c16f07f9e75bd8cbd47519f1594b8577f); cross linker rust-lld per docs/ARCHITECTURE.md
+efb08a205f63d704a997216c9c70aad0b787f74a5e827350e94c8ef3771bde40  target/release/nut-guardian
+142eeeab21facb2f484066ac33e2b47f10a7a503b0fc6acd9177fbe0c64f5d00  target/aarch64-unknown-linux-musl/release/nut-guardian
+cafdbdd145d9712ed17f5405fdc32aaa917a94eabc644f1c2791eb3b12be6003  target/arm-unknown-linux-musleabihf/release/nut-guardian
+5cd4694fee2693d6d35778a088b7817c5ed18ccfaac41adb48775be1c2810af5  target/x86_64-unknown-linux-musl/release/nut-guardian
+  Tag_CPU_arch: v6
+  Tag_FP_arch: VFPv2
+  Tag_ABI_VFP_args: VFP registers
+# recorded release artifacts
+142eeeab21facb2f484066ac33e2b47f10a7a503b0fc6acd9177fbe0c64f5d00  nut-guardian-aarch64-musl
+cafdbdd145d9712ed17f5405fdc32aaa917a94eabc644f1c2791eb3b12be6003  nut-guardian-armv6-musl
+efb08a205f63d704a997216c9c70aad0b787f74a5e827350e94c8ef3771bde40  nut-guardian-x86_64-gnu
+7ea562dd1630ca028e26461844335d6c2d52979fa807aa3093e458a573ff9d26  nut-guardian-x86_64-musl
+# installed
+efb08a205f63d704a997216c9c70aad0b787f74a5e827350e94c8ef3771bde40  /home/obtuse/.local/libexec/nut-guardian/nut-guardian
+# qemu: not installed

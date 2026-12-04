@@ -1,0 +1,22 @@
+{
+  "guarantee": "failing durable writes are reported and do not delay protection",
+  "commit": {
+    "record_boot_ms_minus_t0": 30002,
+    "arrival_minus_t0": 30002,
+    "rule": "sustained_outage"
+  },
+  "state_write_failed_events": 1,
+  "first_failure": {
+    "boot_ms": 37251882,
+    "detail": "Input/output error (os error 5)",
+    "event": "state_write_failed",
+    "severity": "critical",
+    "wall_ms": 1796394217151
+  },
+  "durability": {
+    "current_generation": 7,
+    "durable_generation": 2,
+    "recovery_reservations_waiting": 0
+  },
+  "held": true
+}

@@ -1,0 +1,80 @@
+## date
+2026-12-04T08:30:16-06:00
+## boot
+93be944f-2af8-497a-81bf-ecf25f53a6c3
+2026-12-03 22:02:45
+## binary
+efb08a205f63d704a997216c9c70aad0b787f74a5e827350e94c8ef3771bde40  /home/obtuse/.local/libexec/nut-guardian/nut-guardian
+{"arch":"x86_64","binary":"/home/obtuse/.local/libexec/nut-guardian/nut-guardian","config":"/etc/nut-guardian/guardian.toml","logs":"/var/log/nut-guardian","os":"linux","runtime":"/run/nut-guardian","state":"/var/lib/nut-guardian","version":"0.2.0"}
+## service
+Type=notify
+WatchdogUSec=20s
+WatchdogTimestamp=Fri 2026-12-04 08:30:14 CST
+MainPID=514705
+NRestarts=0
+ExecMainStartTimestamp=Fri 2026-12-04 05:59:37 CST
+ActiveState=active
+SubState=running
+FragmentPath=/home/obtuse/.config/systemd/user/nut-guardian.service
+UnitFileState=enabled
+## linger
+Linger=yes
+## status
+{"version": "0.2.0", "mode": "dry_run", "phase": "normal", "communication_healthy": true, "profile_fallback": false, "durability": {"current_generation": 1, "durable_generation": 1, "recovery_reservations_waiting": 0}, "power": "online"}
+{"committed": false, "uncertain_start": false, "previous_boot": null, "shutdown_execution": null, "workloads": {}, "beeper_reported": "enabled"}
+## unit vs template
+identical
+## operator config restrictions
+8:mode = "dry_run"
+11:arm = false
+17:enabled = false
+## fallback profile
+db2abe8f7dbe803fb555aab9b0084e8d57207816148399b5ff12c29aea92f0e9  /home/obtuse/.local/libexec/nut-guardian/observation.toml
+db2abe8f7dbe803fb555aab9b0084e8d57207816148399b5ff12c29aea92f0e9  ./../../config/obtuse.toml
+## broker / privilege artifacts (expect absent)
+absent /etc/systemd/system/nut-guardian-host-poweroff.service
+absent /etc/polkit-1/rules.d/49-nut-guardian-poweroff.rules
+absent /etc/sudoers.d/nut-guardian
+absent /etc/systemd/system/nut-guardian.service
+absent /etc/nut-guardian
+absent /usr/local/libexec/nut-guardian
+no nut-guardian account
+## NUT units
+masked
+inactive active
+  nut-driver@apc550.service loaded active running Network UPS Tools - device driver for NUT device 'apc550'
+## polkit / systemd versions
+pkaction version 124
+systemd 255 (255.4-1ubuntu8.18)
+## exposure
+→ Overall exposure level for nut-guardian.service: 9.0 UNSAFE 😨
+→ Overall exposure level for nut-guardian.service: 3.2 OK 🙂
+## toolchain
+1.85.1-x86_64-unknown-linux-gnu
+/tmp/nut-guardian-rust
+(temporary 0.1.0-era toolchain still present)
+## release artifacts
+142eeeab21facb2f484066ac33e2b47f10a7a503b0fc6acd9177fbe0c64f5d00  nut-guardian-aarch64-musl
+cafdbdd145d9712ed17f5405fdc32aaa917a94eabc644f1c2791eb3b12be6003  nut-guardian-armv6-musl
+efb08a205f63d704a997216c9c70aad0b787f74a5e827350e94c8ef3771bde40  nut-guardian-x86_64-gnu
+7ea562dd1630ca028e26461844335d6c2d52979fa807aa3093e458a573ff9d26  nut-guardian-x86_64-musl
+## installer backups
+/home/obtuse/.local/state/nut-guardian-installer/backup.2LDlYJZl 2026-12-04 05:59:36 binary=b91619cc6eba
+/home/obtuse/.local/state/nut-guardian-installer/backup.3VyHWqwN 2026-12-04 00:30:02 binary=ad01e8f4431c
+/home/obtuse/.local/state/nut-guardian-installer/backup.6OORUg8c 2026-12-04 00:17:01 binary=
+/home/obtuse/.local/state/nut-guardian-installer/backup.FBc7sIxK 2026-12-04 05:58:06 binary=b91619cc6eba
+/home/obtuse/.local/state/nut-guardian-installer/backup.rlK6lENz 2026-12-04 00:25:32 binary=9f9506f19389
+## first 0.2.0 install attempt (journal)
+2026-12-04T05:58:07-06:00 obtuse (guardian)[499725]: nut-guardian.service: Failed to drop capabilities: Operation not permitted
+2026-12-04T05:58:07-06:00 obtuse systemd[2694]: nut-guardian.service: Main process exited, code=exited, status=218/CAPABILITIES
+2026-12-04T05:58:08-06:00 obtuse systemd[2694]: Started nut-guardian.service - NUT Guardian UPS monitoring.
+2026-12-04T05:58:08-06:00 obtuse nut-guardian[499930]: {"boot_ms":28523022,"detail":{"mode":"dry_run","version":"0.1.0"},"event":"started","severity":"info","wall_ms":1796385488291}
+2026-12-04T05:59:37-06:00 obtuse nut-guardian[514705]: {"boot_ms":28612541,"detail":{"mode":"dry_run","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796385577810}
+2026-12-04T05:59:37-06:00 obtuse systemd[2694]: Started nut-guardian.service - NUT Guardian UPS monitoring.
+## production file times
+2026-12-04 00:17:01.270421184 -0600 /home/obtuse/.config/nut-guardian/guardian.toml
+2026-12-04 00:17:02.367165565 -0600 /home/obtuse/.local/state/nut-guardian/daemon.lock
+2026-12-04 05:59:37.811047812 -0600 /home/obtuse/.local/state/nut-guardian/initialized
+2026-12-04 05:59:37.867048514 -0600 /home/obtuse/.local/state/nut-guardian/state.backup.json
+2026-12-04 05:59:37.871048564 -0600 /home/obtuse/.local/state/nut-guardian/state.json
+2026-12-04 05:59:37.811047812 -0600 /run/user/1000/nut-guardian/safety.json

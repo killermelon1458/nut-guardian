@@ -1,0 +1,12 @@
+{"boot_ms":36867046,"detail":"no previous safety state was found","event":"state_unavailable","severity":"warning","wall_ms":1796393832316}
+{"boot_ms":36867046,"detail":{"mode":"dry_run","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796393832316}
+{"boot_ms":36867047,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796393832316}
+{"action":"","boot_ms":36869047,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36869047-1","rule":"confirm_online","severity":"info","wall_ms":1796393834316}
+{"action":"","boot_ms":36871047,"detail":null,"event":"rule_recovered","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36869047-1","rule":"confirm_online","severity":"info","wall_ms":1796393836316}
+{"boot_ms":36871047,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796393836316}
+{"boot_ms":36875047,"detail":"NUT disconnected","event":"communication_degraded","severity":"warning","wall_ms":1796393840317}
+{"action":"","boot_ms":36885048,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393850317}
+{"action":"graceful","boot_ms":36885048,"detail":{"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36885048},"event":"shutdown_committed","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393850317}
+{"boot_ms":36885048,"event":"phase","from":"abnormal","severity":"info","to":"shutdown_committed","wall_ms":1796393850317}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-3","boot_ms":36885048,"dispatch_boot_ms":36885048,"dispatch_wall_ms":1796393850317,"event":"action_dispatched","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393850317}
+{"action":"graceful","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-3","boot_ms":36885048,"detail":"graceful shutdown dry run","event":"action_result","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36885048-2","outcome":"simulated","rule":"comms_lost_on_battery","severity":"critical","wall_ms":1796393850317}

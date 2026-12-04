@@ -1,0 +1,14 @@
+{
+  "characterization": "total safety-state loss followed by telemetry loss",
+  "initialized_marker_present": true,
+  "commits_within_40s": 0,
+  "warnings": [
+    [
+      "state_unavailable",
+      "warning",
+      "all durable state copies are missing, incompatible or unreadable"
+    ]
+  ],
+  "uncertain_start": true,
+  "held": null
+}

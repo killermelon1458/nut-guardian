@@ -1,0 +1,19 @@
+{"boot_ms":36757558,"detail":"no previous safety state was found","event":"state_unavailable","severity":"warning","wall_ms":1796393722827}
+{"boot_ms":36757558,"detail":{"mode":"dry_run","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796393722827}
+{"boot_ms":36757559,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796393722828}
+{"action":"","boot_ms":36759558,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36759558-1","rule":"confirm_online","severity":"info","wall_ms":1796393724828}
+{"action":"","boot_ms":36763559,"detail":null,"event":"rule_recovered","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36759558-1","rule":"confirm_online","severity":"info","wall_ms":1796393728828}
+{"boot_ms":36763559,"event":"phase","from":"normal","severity":"info","to":"abnormal","wall_ms":1796393728828}
+{"action":"","boot_ms":36769559,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36769559-2","rule":"utility_lost","severity":"warning","wall_ms":1796393734828}
+{"action":"loss_message","boot_ms":36769559,"detail":"Utility power lost","event":"message","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36769559-2","rule":"utility_lost","severity":"warning","wall_ms":1796393734828}
+{"boot_ms":36776560,"detail":{"mode":"dry_run","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796393741829}
+{"boot_ms":36776561,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796393741830}
+{"action":"","boot_ms":36778561,"detail":null,"event":"rule_activated","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3","rule":"prepare_on_battery","severity":"warning","wall_ms":1796393743830}
+{"action":"prepare","boot_ms":36778561,"detail":{"deadline_ms":36793561,"hook_deadline_ms":36788561},"event":"preparation_started","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3","rule":"prepare_on_battery","severity":"warning","wall_ms":1796393743830}
+{"boot_ms":36788561,"detail":{"mode":"dry_run","version":"0.2.0"},"event":"started","severity":"info","wall_ms":1796393753830}
+{"boot_ms":36788561,"detail":null,"event":"communication_healthy","severity":"info","wall_ms":1796393753830}
+{"action":"prepare","boot_ms":36793561,"detail":{"emergency":false,"mode":"dry_run","protective_deadline_boot_ms":36793561},"event":"shutdown_committed","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3","rule":"prepare_on_battery","severity":"warning","wall_ms":1796393758830}
+{"boot_ms":36793561,"event":"phase","from":"shutdown_pending","severity":"info","to":"shutdown_committed","wall_ms":1796393758830}
+{"boot_ms":36793561,"detail":"protective deadline reached","event":"communication_degraded","severity":"warning","wall_ms":1796393758830}
+{"action":"prepare","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36793561-4","boot_ms":36793561,"dispatch_boot_ms":36793561,"dispatch_wall_ms":1796393758830,"event":"action_dispatched","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3","rule":"prepare_on_battery","severity":"warning","wall_ms":1796393758830}
+{"action":"prepare","action_id":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36793561-4","boot_ms":36793561,"detail":"graceful shutdown dry run","event":"action_result","incident":"93be944f-2af8-497a-81bf-ecf25f53a6c3-36778561-3","outcome":"simulated","rule":"prepare_on_battery","severity":"warning","wall_ms":1796393758830}
