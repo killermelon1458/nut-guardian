@@ -46,9 +46,12 @@ poweroff progressing.
 
 An explicit host profile disallows live generic actions and live hooks under
 the host-authorized account. Optional notification adapters in that profile
-must pass the contained-execution preflight and run with the broker path,
-Guardian runtime and state paths and systemd control sockets inaccessible.
-Root-review adapter code and configuration. The root and kernel trust
+use separate root-controlled systemd socket services with fixed provider
+commands. Worker cgroups, stripped capabilities, NoNewPrivileges and
+narrow read-only credential mounts replace the user-manager dependency.
+Root-review adapter code, worker UID, effective unit overrides and the
+contained credential paths. Configure the system notifier only after
+an approved VM exercise. See [VM procedure](VM-QUALIFICATION-0.3.1.md). The root and kernel trust
 boundary includes PID 1 and systemd. Inspect all overrides, environment
 files and writable dependencies before activation.
 

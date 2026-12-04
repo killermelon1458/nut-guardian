@@ -776,33 +776,24 @@ fn queue_notification(
         ));
         return;
     }
-    if state.notifications.len() >= 64 {
-        let displaced = if pick.severity == Severity::Critical {
-            state
-                .notifications
-                .iter()
-                .find(|(_, item)| !item.in_flight && item.pick.severity != Severity::Critical)
-                .map(|(id, _)| id.clone())
-        } else {
-            None
-        };
-        if let Some(id) = displaced {
-            let item = state.notifications.remove(&id).unwrap();
-            records.push(notification_record(
-                "notification_rejected",
-                &id,
-                &item.pick,
-                "outbox capacity reserved for a critical alert",
-            ));
-        } else {
-            records.push(notification_record(
-                "notification_rejected",
-                &effect.id,
-                pick,
-                "bounded outbox full",
-            ));
-            return;
-        }
+    let provider = config.notification_channel(&pick.action);
+    let critical = pick.severity == Severity::Critical;
+    let occupied = state
+        .notifications
+        .values()
+        .filter(|item| {
+            config.notification_channel(&item.pick.action) == provider
+                && (item.pick.severity == Severity::Critical) == critical
+        })
+        .count();
+    if occupied >= if critical { 16 } else { 32 } {
+        records.push(notification_record(
+            "notification_rejected",
+            &effect.id,
+            pick,
+            "provider outbox full",
+        ));
+        return;
     }
     state.notifications.insert(
         effect.id.clone(),
@@ -1074,6 +1065,107 @@ pub fn dry_only(config: &Config) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_outbox_preserves_pending_and_does_not_resubmit_in_flight() {
+        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        config.actions.insert(
+            "page".into(),
+            crate::config::Action::Notify {
+                command: crate::config::Command {
+                    argv: vec!["/usr/bin/true".into()],
+                    timeout_ms: 500,
+                    cwd: None,
+                    env: Default::default(),
+                    uid: None,
+                    gid: None,
+                },
+                template: String::new(),
+                retries: 0,
+            },
+        );
+        let mut state = State::new("boot".into());
+        let mut records = Vec::new();
+        let effect = |id: &str| Effect {
+            id: id.into(),
+            kind: EffectKind::Notify,
+            pick: crate::policy::Pick {
+                incident: "incident".into(),
+                rule: id.into(),
+                action: "page".into(),
+                severity: Severity::Critical,
+            },
+        };
+        for id in ["pending", "ambiguous"] {
+            queue_notification(
+                &config,
+                &mut state,
+                &effect(id),
+                &Value::Null,
+                1,
+                &mut records,
+            );
+        }
+        state.notifications.get_mut("ambiguous").unwrap().in_flight = true;
+        let mut restored: State =
+            serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
+        restored.restore("boot".into(), 2);
+        let jobs = pending_notifications(&config, &mut restored, 2, &mut records);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].effect.id, "pending");
+        restored.restore("new-boot".into(), 0);
+        assert!(restored.notifications.is_empty());
+    }
+
+    #[test]
+    fn saturated_provider_outbox_does_not_evict_other_provider() {
+        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        for channel in ["email", "pushover"] {
+            config.actions.insert(
+                channel.into(),
+                crate::config::Action::Notify {
+                    command: crate::config::Command {
+                        argv: vec!["/fixture/notify.py".into(), channel.into()],
+                        timeout_ms: 500,
+                        cwd: None,
+                        env: Default::default(),
+                        uid: None,
+                        gid: None,
+                    },
+                    template: String::new(),
+                    retries: 0,
+                },
+            );
+        }
+        let mut state = State::new("boot".into());
+        let mut records = Vec::new();
+        for number in 0..21 {
+            let channel = if number == 20 { "email" } else { "pushover" };
+            let effect = Effect {
+                id: number.to_string(),
+                kind: EffectKind::Notify,
+                pick: crate::policy::Pick {
+                    incident: number.to_string(),
+                    rule: "fixture".into(),
+                    action: channel.into(),
+                    severity: Severity::Critical,
+                },
+            };
+            queue_notification(&config, &mut state, &effect, &Value::Null, 1, &mut records);
+        }
+        assert_eq!(state.notifications.len(), 17);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|row| row["event"] == "notification_rejected")
+                .count(),
+            4
+        );
+        assert!(state
+            .notifications
+            .values()
+            .any(|item| item.pick.action == "email"));
+    }
 
     #[test]
     fn state_atomic_replacement_rejects_corrupt_content() {

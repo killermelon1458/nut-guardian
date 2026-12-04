@@ -113,3 +113,11 @@ test through the installed Guardian CLI. Inbox receipt remains for the
 owner to confirm. This change sent no Pushover test and preserved existing
 event rules and budgets. The operator rollback copy is
 `~/.config/nut-guardian/guardian.toml.pre-independent-email.20261204T112524`.
+
+In 0.3.1, Pushover and email have independent routine and critical workers.
+The bounded outbox records deferral, expiration, rejection, handoff and
+receipt. Critical cooldowns distinguish the event rule, so an outage
+notification can no longer spend the shutdown-failure event's cooldown.
+Previous-boot budget timestamps are discarded instead of re-anchored.
+The installed Obtuse configuration retains the existing recipient export,
+event definitions and send-retry setting.

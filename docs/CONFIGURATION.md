@@ -144,3 +144,32 @@ while a prerequisite fails. Set `shutdown.failure_notify` to the owner alert
 action IDs to enable critical failure alerts. Without a live channel,
 failures remain visible in status and logs. Invalid profiles fail startup
 visibly. A disabled telemetry path does not fabricate successful samples.
+
+## 0.3.1 alert budgets and persistent emergency retry
+
+Critical notification cooldowns distinguish the action and event rule.
+Shutdown failure, unconfirmed progression and series number are explicit
+event identities. Pending deliveries also coalesce by incident, rule,
+action and severity. The configured action determines the provider.
+Routine and ordinary critical hourly limits remain bounded. Reserved
+protection-failure capacity is independent of telemetry-driven critical
+alerts. Historical monotonic attempts remain active on same-boot process
+restart. A new boot clears those timers and keeps diagnostic counts for
+the previous boot. Wall-clock corrections have no effect on eligibility.
+
+Live alerts defer for up to five minutes when a worker queue is full.
+Each provider outbox reserves 16 critical and 32 routine entries.
+Guardian records a delivery as handed off before entering the worker
+lane. On same-boot restart it resumes pending deliveries, and reports
+handed-off deliveries without a receipt as uncertain. No automatic
+duplicate follows an uncertain in-flight receipt. Delivery failure and
+expiry have explicit audit records. The existing per-action transport
+retry setting still applies.
+
+`shutdown.persistent_emergency_retry_secs` defaults to 300 and accepts
+300–3600 seconds. A terminally rejected shutdown can start another bounded
+series after this interval when fresh UPS evidence still shows `OB LB`.
+Retries use the original commitment, retain recovery inhibition and never
+extend the protective deadline. Accepted requests are monitored for
+unconfirmed progress and are not automatically repeated just because
+low battery persists.

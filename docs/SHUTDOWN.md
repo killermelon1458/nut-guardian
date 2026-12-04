@@ -126,3 +126,19 @@ attempt history and prior power evidence are unknowable. Broker requests
 target an idempotent systemd unit transaction and acknowledgments cannot
 prove final host poweroff. No check of completed poweroff can run on that
 powered-off host.
+
+## 0.3.1 broker transaction and low-battery escalation
+
+The broker submits a fixed `systemctl --system --no-block
+--no-ask-password --job-mode=replace-irreversibly start poweroff.target`
+request. Ordinary conflicting starts cannot replace the queued
+irreversible job. A privileged operator can still explicitly cancel jobs.
+Acceptance remains distinct from observed operating-system shutdown.
+The effect on the installed system manager must be verified in the
+approved disposable VM before activation.
+
+Previously exhausted low-battery commitments can try subsequent bounded
+series. Each periodic series requires fresh current low-battery evidence
+and the configured interval since the previous series began. Restored
+authorization and administrative retry remain bounded by the policy.
+The original commitment inhibits recovery throughout.

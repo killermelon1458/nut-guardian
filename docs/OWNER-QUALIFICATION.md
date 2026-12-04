@@ -91,7 +91,8 @@ endpoint can only acknowledge a probe. Check that
 `systemctl is-enabled nut-guardian-broker.socket` returns `not-found`.
 To roll back, stop the trial socket and client. Remove the three exact
 trial unit files installed above and run `sudo systemctl daemon-reload`.
-Remove the dedicated account and staged binary only if created solely for
+The 0.3.1 installer checks the current broker and notifier paths independently
+of preserved trial evidence. Remove the dedicated account and staged binary only if created solely for
 that trial and unused by other Guardian services. There is no UPS or
 shutdown action in this procedure.
 
@@ -146,30 +147,13 @@ window and coordinate affected workloads.
 
 ## 7. Actual graceful host shutdown
 
-Run after procedure 4 passes and after software review, first in a disposable
-VM with a fake UPS. Use the system template, root-owned verified release,
-dedicated service account and a profile with `shutdown.arm = true`,
-`host_shutdown = "live"` and `ups_output = "disabled"`. Approve a real
-poweroff separately even on the VM. Inspect effective units and overrides
-before installing only the real broker units and starting the socket:
-
-```sh
-sudo install -o root -g root -m 0644 deploy/broker/nut-guardian-broker.socket /etc/systemd/system/
-sudo install -o root -g root -m 0644 deploy/broker/nut-guardian-broker@.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl start nut-guardian-broker.socket
-./deploy/install.sh --system --mode host_shutdown --profile "$approved_host_profile"
-sudo -u nut-guardian "$app_system" --runtime /run/nut-guardian status --json
-```
-
-Here `app_system=/usr/local/libexec/nut-guardian/nut-guardian`.
-An accepted request must be corroborated by independent console/VM power
-state. Inject an emergency only through the VM's simulated NUT fixture.
-A rejected or stalled request keeps the commitment and must be visible.
-Restore the validated dry profile, stop the broker socket, remove the two
-real unit files and reload PID 1 before restoring the Guardian service.
-Switching installation scope also requires stopping the previous instance.
-Production qualification requires workload and owner review after the VM.
+Use the separate [0.3.1 disposable-VM qualification](VM-QUALIFICATION-0.3.1.md).
+Retain the harmless trial evidence independently of the trial unit lifecycle.
+The installer verifies the current real broker, the fixed provider sockets
+and the Guardian system service status. Installation does not authorize
+those endpoints, and qualification evidence cannot stand in for them.
+Production shutdown activation is separately approved after the VM,
+hardware and workload readiness review.
 
 ## 8. NUT-managed output interruption and restoration
 

@@ -1441,6 +1441,95 @@ mod workload_tests {
     use crate::config::Hook;
 
     #[test]
+    fn typed_providers_are_independent_in_both_directions() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("guardian-provider-fixture-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let adapter = root.join("notify.py");
+        fs::write(
+            &adapter,
+            "#!/bin/sh\nif [ \"$1\" = \"$2\" ]; then exec sleep 8; fi\nexit 0\n",
+        )
+        .unwrap();
+        fs::set_permissions(&adapter, fs::Permissions::from_mode(0o700)).unwrap();
+        for (stalled, other) in [
+            ("pushover", "email"),
+            ("email", "pushover"),
+            ("both", "none"),
+        ] {
+            let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+            for channel in ["pushover", "email"] {
+                let stall_arg = if stalled == "both" { channel } else { stalled };
+                config.actions.insert(
+                    channel.into(),
+                    Action::Notify {
+                        command: Command {
+                            argv: vec![
+                                adapter.to_string_lossy().into_owned(),
+                                channel.into(),
+                                stall_arg.into(),
+                            ],
+                            timeout_ms: 500,
+                            cwd: None,
+                            env: Default::default(),
+                            uid: None,
+                            gid: None,
+                        },
+                        template: String::new(),
+                        retries: 0,
+                    },
+                );
+            }
+            let workers = Workers::new(Arc::new(config)).unwrap();
+            for channel in ["pushover", "email"] {
+                let job = Job {
+                    effect: Effect {
+                        id: channel.into(),
+                        pick: Pick {
+                            incident: "fixture".into(),
+                            rule: "fixture".into(),
+                            action: channel.into(),
+                            severity: Severity::Critical,
+                        },
+                        kind: EffectKind::Notify,
+                    },
+                    context: Arc::new(Value::Null),
+                };
+                assert!(workers.dispatch(job).is_ok());
+            }
+            if stalled == "both" {
+                for _ in 0..2 {
+                    let receipt = workers
+                        .receipts
+                        .recv_timeout(Duration::from_secs(2))
+                        .unwrap();
+                    assert!(matches!(
+                        receipt.outcome,
+                        Outcome::Failed | Outcome::Uncertain
+                    ));
+                }
+            } else {
+                let first = workers
+                    .receipts
+                    .recv_timeout(Duration::from_millis(400))
+                    .unwrap();
+                assert_eq!(first.id, other);
+                assert_eq!(first.outcome, Outcome::Changed);
+                let later = workers
+                    .receipts
+                    .recv_timeout(Duration::from_secs(2))
+                    .unwrap();
+                assert!(matches!(
+                    later.outcome,
+                    Outcome::Failed | Outcome::Uncertain
+                ));
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn critical_alert_uses_reserved_lane_when_routine_provider_is_stalled() {
         let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
         for (name, command) in [("routine", "/usr/bin/sleep"), ("critical", "/usr/bin/true")] {
