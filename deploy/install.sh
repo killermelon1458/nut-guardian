@@ -4,16 +4,20 @@ umask 077
 
 repo=$(builtin cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null && builtin pwd -P)
 scope=user
+mode=dry_run
+fallback_profile=
 binary="$repo/target/release/nut-guardian"
 profile="$repo/config/example.toml"
 usage() {
-    echo "Usage: $0 [--user|--system] [--binary FILE] [--profile FILE]"
+    echo "Usage: $0 [--user|--system] [--binary FILE] [--profile FILE] [--mode dry_run|host_shutdown] [--fallback-profile FILE]"
 }
 while (($#)); do
     case "$1" in
         --user|--system) scope=${1#--}; shift ;;
         --binary) binary=${2:?missing binary}; shift 2 ;;
         --profile) profile=${2:?missing profile}; shift 2 ;;
+        --mode) mode=${2:?missing mode}; shift 2 ;;
+        --fallback-profile) fallback_profile=${2:?missing fallback}; shift 2 ;;
         --help) usage; exit ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -23,12 +27,24 @@ for command in install mktemp flock readlink systemctl cmp; do command -v "$comm
 binary=$(readlink -f -- "$binary")
 profile=$(readlink -f -- "$profile")
 [[ -x $binary && -f $profile ]] || { echo "Missing release binary or profile" >&2; exit 1; }
-"$binary" --config "$profile" validate --initial
+case "$mode" in
+    dry_run) validation=--initial ;;
+    host_shutdown)
+        [[ $scope == system && -n $fallback_profile ]] ||
+            { echo "Host mode needs the system scope and an explicit dry-run fallback profile" >&2; exit 1; }
+        fallback_profile=$(readlink -f -- "$fallback_profile")
+        "$binary" --config "$fallback_profile" validate --initial
+        validation=--host-deployment
+        ;;
+    *) echo "Unsupported deployment mode: $mode" >&2; exit 2 ;;
+esac
+"$binary" --config "$profile" validate
 if [[ $scope == user ]]; then
     service_dir="$HOME/.config/systemd/user"
     config_dir="$HOME/.config/nut-guardian"
     binary_dir="$HOME/.local/libexec/nut-guardian"
     backup_dir="$HOME/.local/state/nut-guardian-installer"
+    state_dir="$HOME/.local/state/nut-guardian"
     runtime_dir="${XDG_RUNTIME_DIR:?systemd user runtime unavailable}/nut-guardian"
     systemctl_cmd=(systemctl --user)
     root=()
@@ -43,6 +59,7 @@ else
     config_dir=/etc/nut-guardian
     binary_dir=/usr/local/libexec/nut-guardian
     backup_dir=/var/backups/nut-guardian
+    state_dir=/var/lib/nut-guardian
     runtime_dir=/run/nut-guardian
     systemctl_cmd=(sudo systemctl)
     root=(sudo)
@@ -64,11 +81,12 @@ flock -n 9 || { echo "Another installer is running" >&2; exit 1; }
 config="$config_dir/guardian.toml"
 installed_binary="$binary_dir/nut-guardian"
 installed_unit="$service_dir/nut-guardian.service"
+installed_fallback="$binary_dir/observation.toml"
 declare -a targets=("$installed_binary" "$installed_unit")
 declare -a inputs=(binary unit) modes=(0755 0644)
 # Install optional adapters and operational references with the same ownership,
 # backups and rollback as the executable. These adapters are inactive by default.
-assets=(tools/notify.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md)
+assets=(tools/notify.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md)
 "${root[@]}" install -d -m 0755 "$binary_dir/docs"
 for input in "${assets[@]}"; do
     basename=${input##*/}
@@ -84,17 +102,30 @@ done
 install -m 0755 -- "$binary" "$work/binary"
 install -m 0644 -- "$unit" "$work/unit"
 install -m 0600 -- "$profile" "$work/profile"
-"$work/binary" --config "$work/profile" validate --initial
+if [[ $scope == system ]]; then
+    chmod 0711 "$work"
+    sudo chgrp nut-guardian "$work/profile"
+    chmod 0640 "$work/profile"
+fi
 
-if [[ $scope == system ]]; then chmod 0711 "$work"; fi
 if "${root[@]}" test -L "$config"; then
     echo "Refusing symlink configuration $config" >&2
     exit 1
 fi
+selected="$work/profile"
 if "${root[@]}" test -e "$config"; then
-    "${as_service[@]}" "$work/binary" --config "$config" validate --initial 2>/dev/null ||
-        { echo "Existing configuration could not be validated by staged binary or service identity" >&2; exit 1; }
+    selected="$config"
 fi
+# The currently effective profile and all privileged prerequisites are checked
+# under the final identity before replacing the installed executable or unit.
+"${as_service[@]}" "$work/binary" --config "$selected" validate "$validation"
+"${as_service[@]}" "$work/binary" --config "$selected" telemetry >/dev/null
+fallback_source="${fallback_profile:-$selected}"
+if ! "${root[@]}" test -f "$fallback_source"; then
+    echo "Observation fallback profile is absent" >&2
+    exit 1
+fi
+"${as_service[@]}" "$work/binary" --config "$fallback_source" validate --initial
 
 backup=$("${root[@]}" mktemp -d "$backup_dir/backup.XXXXXXXX")
 check_target() {
@@ -111,6 +142,10 @@ check_target() {
 }
 for i in "${!targets[@]}"; do check_target "${targets[i]}" "${inputs[i]}"; done
 check_target "$config" guardian.toml
+check_target "$installed_fallback" observation.toml
+check_target "$state_dir/state.json" state.json
+check_target "$state_dir/state.backup.json" state.backup.json
+check_target "$state_dir/initialized" initialized
 
 replace() {
     local input=$1 output=$2 mode=$3
@@ -138,6 +173,13 @@ rollback() {
             "${root[@]}" rm -f -- "${targets[i]}"
         fi
     done
+    local fallback_permissions=(0600)
+    if [[ $scope == system ]]; then fallback_permissions=(0640 -o root -g nut-guardian); fi
+    if "${root[@]}" test -f "$backup/observation.toml"; then
+        replace "$backup/observation.toml" "$installed_fallback" "${fallback_permissions[@]}"
+    else "${root[@]}" rm -f -- "$installed_fallback"; fi
+    # The v1 wire format is backward readable. Keep the most recent runtime
+    # safety evidence while also retaining the pre-upgrade copies in the backup.
     "${systemctl_cmd[@]}" daemon-reload || true
     if $previously_active; then "${systemctl_cmd[@]}" start nut-guardian.service || true; fi
     echo "Operator configuration, state and logs retained." >&2
@@ -149,17 +191,21 @@ if ! "${root[@]}" test -e "$config"; then
     if [[ $scope == system ]]; then replace "$work/profile" "$config" 0640 -o root -g nut-guardian
     else replace "$work/profile" "$config" 0600; fi
 fi
+if [[ $scope == system ]]; then replace "$fallback_source" "$installed_fallback" 0640 -o root -g nut-guardian
+else replace "$fallback_source" "$installed_fallback" 0600; fi
 for i in "${!targets[@]}"; do replace "$work/${inputs[i]}" "${targets[i]}" "${modes[i]}"; done
-"${as_service[@]}" "$installed_binary" --config "$config" validate --initial
+"${as_service[@]}" "$installed_binary" --config "$config" validate "$validation"
 "${as_service[@]}" "$installed_binary" --config "$config" telemetry >/dev/null
 "${systemctl_cmd[@]}" daemon-reload
 "${systemctl_cmd[@]}" enable nut-guardian.service
 "${systemctl_cmd[@]}" restart nut-guardian.service
 for ((attempt=0; attempt<15; attempt++)); do
     if "${systemctl_cmd[@]}" is-active --quiet nut-guardian.service &&
-        "${as_service[@]}" "$installed_binary" --runtime "$runtime_dir" status --json 2>/dev/null | grep -q '"communication_healthy":true'; then
+        status=$("${as_service[@]}" "$installed_binary" --runtime "$runtime_dir" status --json 2>/dev/null) &&
+        [[ $status == *'"communication_healthy":true'* && $status == *'"mode":"'"$mode"'"'* ]] &&
+        [[ $status == *'"profile_fallback":false'* ]]; then
         trap - ERR
-        echo "Installed and verified dry-run NUT Guardian ($scope systemd). Backup: $backup"
+        echo "Installed and verified NUT Guardian ($mode, $scope systemd). Backup: $backup"
         exit 0
     fi
     sleep 1

@@ -90,3 +90,23 @@ deferral, cancellation, commitment and recovery phases appear in status and
 the audit. External actions use bounded queues. After a crash between executing
 a command and recording its result, Guardian cannot determine the external
 outcome. Idempotent hook behavior and the action and incident IDs are essential.
+
+## Recovery during faults and operator reconciliation
+
+Independent workload identities use bounded execution lanes. A shared identity
+keeps execution mutually exclusive while other lanes can run mitigation and
+recovery. The queue is bounded, and the installer does not enable hooks on
+Obtuse. The process-group limit still applies to hooks that create a separate
+session or perform remote work.
+
+Each recovery attempt must be recorded by the durable writer before execution.
+While storage blocks, the pending attempt can wait. It is dropped when its
+condition, approval stamp or current shutdown state ceases to permit it.
+Recovery holds its conservative ownership and lockout restrictions across
+restarts. Loss of all known state quarantines automated recovery.
+`acknowledge-state-loss` releases the global quarantine only after the
+operator reconciles external workloads and attempt limits. It does not grant
+ownership. `reconcile-ownership WORKLOAD` changes an idle uncertain workload
+to unowned and discards an obsolete recovery action. A future successful
+mitigation can then acquire ownership. Both administrative requests are
+asynchronous and audited.

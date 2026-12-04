@@ -3,6 +3,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
+import socket
 import socketserver
 import subprocess
 import tempfile
@@ -59,12 +61,12 @@ class Integration(unittest.TestCase):
             time.sleep(0.05)
         self.fail("expected service status did not arrive")
 
-    def start_daemon(self):
+    def start_daemon(self, env=None):
         process = subprocess.Popen([BINARY, "--config", self.profile,
                                     "--state", self.directory / "state",
                                     "--runtime", self.directory / "run",
                                     "--logs", self.directory / "logs", "run"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         def stop():
             if process.poll() is None:
                 process.terminate()
@@ -107,6 +109,76 @@ class Integration(unittest.TestCase):
         row = json.loads(archived[0].read_text().splitlines()[0])
         self.assertEqual(row["sample"]["raw"]["ups.status"], "OL")
 
+    def test_blocked_or_failed_durable_sync_does_not_deliver_late_shutdown(self):
+        shim = self.directory / "sync.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", shim, ROOT / "tests/storage_fault.c", "-ldl"], check=True)
+        for mode in ("block", "fail"):
+            with self.subTest(mode=mode):
+                trigger = self.directory / "trigger"
+                trigger.touch()
+                self.server.power = "OL"
+                notify_path = self.directory / "notify.sock"
+                notifier = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                notifier.bind(str(notify_path))
+                notifier.settimeout(2)
+                process, _ = self.start_daemon(dict(os.environ, NOTIFY_SOCKET=str(notify_path),
+                    WATCHDOG_USEC="1000000", LD_PRELOAD=str(shim),
+                    GUARDIAN_TEST_STORAGE_TRIGGER=str(trigger), GUARDIAN_TEST_STORAGE_MODE=mode))
+                healthy = self.wait_status(lambda status: status["power"] == "online")
+                self.assertEqual(healthy["durability"]["durable_generation"], 0)
+                self.assertEqual(notifier.recv(50), b"READY=1")
+                self.assertEqual(notifier.recv(50), b"WATCHDOG=1")
+                started = time.clock_gettime(time.CLOCK_BOOTTIME) * 1000
+                self.server.power = "OB LB"
+                committed = self.wait_status(lambda status: status["phase"] == "shutdown_committed")
+                dispatch = committed["state"]["shutdown_execution"]["dispatch_ms"]
+                self.assertLess(dispatch - started, 500)
+                self.assertEqual(committed["state"]["shutdown_execution"]["stage"], "simulated")
+                self.assertEqual(committed["durability"]["durable_generation"], 0)
+                process.kill()
+                process.wait(timeout=3)
+                notifier.close()
+                notify_path.unlink()
+                for path in (self.directory / "run").glob("*.json"):
+                    path.unlink()
+
+    def test_new_boot_uses_disk_only_and_preserves_history_for_diagnostics(self):
+        first, stop = self.start_daemon()
+        self.wait_status(lambda status: status["power"] == "online")
+        self.server.power = "OB LB"
+        committed = self.wait_status(lambda status: status["phase"] == "shutdown_committed"
+                                     and status["durability"]["durable_generation"] >= status["state"]["generation"])
+        stop()
+        self.assertIsNotNone(first.returncode)
+        for name in ("state.json", "state.backup.json"):
+            path = self.directory / "state" / name
+            state = json.loads(path.read_text())
+            state["boot_id"] = "synthetic-older-boot"
+            state["shutdown_execution"]["boot_id"] = "synthetic-older-boot"
+            path.write_text(json.dumps(state))
+        (self.directory / "run/safety.json").unlink()
+        self.server.power = "OL"
+        self.start_daemon()
+        observed = self.wait_status(lambda status: status["boot_ms"] > committed["boot_ms"] and status["power"] == "online")
+        self.assertFalse(observed["state"]["committed"])
+        self.assertTrue(observed["state"]["previous_boot"]["committed"])
+        self.assertIsNone(observed["state"]["outage_ms"])
+
+    def test_rejected_service_profile_falls_back_without_using_its_actions(self):
+        safe = self.directory / "safe.toml"
+        safe.write_text(self.profile.read_text())
+        self.profile.write_text('mode = "invalid"\n')
+        proc=subprocess.Popen([BINARY, "--config", self.profile, "--fallback-config", safe,
+            "--state", self.directory / "state", "--runtime", self.directory / "run",
+            "--logs", self.directory / "logs", "run-service", "user"],stdout=subprocess.DEVNULL)
+        def stop():
+            proc.terminate()
+            proc.wait(timeout=5)
+        self.addCleanup(stop)
+        status=self.wait_status(lambda status: status["communication_healthy"])
+        self.assertTrue(status["profile_fallback"])
+        self.assertEqual(status["mode"],"dry_run")
+
     def test_installer_top_level_paths_idempotency_and_upgrade_rollback(self):
         placeholder = self.directory / "bin"
         placeholder.mkdir()
@@ -120,7 +192,7 @@ class Integration(unittest.TestCase):
             'if [ "$1" = restart ]; then\n'
             ' if [ -e "$HOME/fail" ]; then exit 1; fi\n'
             ' mkdir -p "$XDG_RUNTIME_DIR/nut-guardian"\n'
-            ' printf \'{"communication_healthy":true,"boot_ms":0}\' > "$XDG_RUNTIME_DIR/nut-guardian/status.json"\n'
+            ' printf \'{"communication_healthy":true,"boot_ms":0,"mode":"dry_run","profile_fallback":false}\' > "$XDG_RUNTIME_DIR/nut-guardian/status.json"\n'
             'fi\n'
             '[ "$1" != is-active ] || test -e "$XDG_RUNTIME_DIR/nut-guardian/status.json"\n',
             encoding="utf-8")
@@ -138,15 +210,44 @@ class Integration(unittest.TestCase):
         self.assertTrue(operator_config.read_text().endswith("# kept\n"))
         binary = home / ".local/libexec/nut-guardian/nut-guardian"
         before = binary.read_bytes()
+        state_dir = home / ".local/state/nut-guardian"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "state.json").write_text('{"legacy":"state copy fixture"}')
         (home / "fail").touch()
         result = subprocess.run(args, capture_output=True, text=True, env=env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Restoring binary and unit", result.stderr)
         self.assertEqual(binary.read_bytes(), before)
+        backups = list((home / ".local/state/nut-guardian-installer").glob("backup.*/state.json"))
+        self.assertTrue(any(path.read_text() == '{"legacy":"state copy fixture"}' for path in backups))
         self.assertTrue(operator_config.read_text().endswith("# kept\n"))
 
 
 class Adapters(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node is optional for evaluating the polkit fixture")
+    def test_polkit_policy_only_accepts_one_identity_operation_and_unit(self):
+        expected = ROOT / "deploy/49-nut-guardian-poweroff.rules.example"
+        script = """
+const fs = require("fs");
+const assert = require("assert");
+let handler;
+global.polkit = { addRule: (rule) => handler = rule, Result: { YES: "permit" } };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+for (const user of ["nut-guardian", "obtuse", "root"]) {
+    for (const id of ["org.freedesktop.systemd1.manage-units", "org.freedesktop.login1.power-off"]) {
+        for (const unit of ["nut-guardian-host-poweroff.service", "other.service"]) {
+            for (const verb of ["start", "stop", "restart", "enable", null]) {
+                const result = handler({id, lookup: (key) => ({unit, verb})[key]}, {user});
+                const allowed = user === "nut-guardian" && id.endsWith("manage-units")
+                    && unit === "nut-guardian-host-poweroff.service" && verb === "start";
+                assert.strictEqual(result, allowed ? "permit" : undefined);
+            }
+        }
+    }
+}
+"""
+        subprocess.run(["node", "-e", script, expected], check=True)
+
     def test_email_and_push_use_mock_providers(self):
         spec = importlib.util.spec_from_file_location("nut_guardian_notify", ROOT / "tools/notify.py")
         adapter = importlib.util.module_from_spec(spec)

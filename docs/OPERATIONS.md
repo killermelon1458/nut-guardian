@@ -14,8 +14,8 @@
 The user service runs as the owning account and needs a systemd user session.
 Obtuse already has linger enabled, allowing the service to start even when
 the owner is logged out. The system scope uses a dedicated unprivileged system
-user. Both have `NoNewPrivileges=yes`. Check for an existing instance before
-installing with a different scope. The system-wide install (owner password)
+user. Both have `NoNewPrivileges=yes` and a 20-second systemd watchdog. Check for an existing instance before
+installing with a different scope. The dry-run system-wide install (owner password)
 uses the same repository installer:
 
 ```sh
@@ -114,7 +114,7 @@ To manually roll back a user install, stop the service, restore the trusted
 `binary` and `unit` backup to the table paths with modes 0755 and 0644,
 respectively, and restore any corresponding optional adapter files. Run
 `systemctl --user daemon-reload`, validate configuration compatibility and
-start the service. Back up configuration and state before an approved
+start the service. The installer snapshots operator configuration, primary and redundant safety state and the initialization marker. Back up configuration and state before an approved
 downgrade that changes their schemas. For system scope use root-owned
 backups and perform the fixed-path copies with sudo. The uninstaller
 `./deploy/uninstall.sh --user` (or `--system`) releases the service and
@@ -131,3 +131,16 @@ executable. It preserves configuration, credentials, state and logs.
 | Recovery inhibited | Check phase, workload ownership, stability requirements, attempts, lockout and state persistence |
 | Beeper advertised but unverifiable | Check read-only capability and reported state and see beeper qualification |
 | Runtime output stale | Check service PID, journal, snapshot age and current boot identity |
+
+## Controlled reboot qualification, owner approval required
+
+Capture current service and NUT state, verify the active dry-run profile,
+private state backup and access to the host console. Schedule a maintenance
+window and obtain explicit owner approval. Check NUT server and driver boot
+enablement, the Guardian user unit's default.target dependency, and user
+linger. Leave `nut-monitor.service` masked. After a permitted reboot, compare
+boot identifiers and inspect `journalctl --user -b -u nut-guardian`. Confirm
+that Guardian starts before interactive login, tolerates either startup order,
+acquires healthy telemetry and records no new commitment based on old state.
+Compare watchdog timestamps, runtime and durable generation, and archive
+paths. Reboot testing and physical outage testing are separate qualifications.

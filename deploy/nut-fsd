@@ -1,4 +1,0 @@
-#!/bin/sh
-# Optional architecture stub. Requires separate NUT integration qualification.
-test "$#" -eq 0 || exit 2
-exec /sbin/upsmon -c fsd

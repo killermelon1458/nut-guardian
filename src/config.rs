@@ -173,7 +173,8 @@ impl Action {
     pub fn protective(&self) -> bool {
         matches!(
             self,
-            Self::Mitigate { .. }
+            Self::Exec { .. }
+                | Self::Mitigate { .. }
                 | Self::Recover { .. }
                 | Self::Prepare { .. }
                 | Self::Shutdown
@@ -260,6 +261,11 @@ pub struct Shutdown {
     pub preparation_secs: u64,
     pub max_deferral_secs: u64,
     pub arm: bool,
+    pub attempts: u8,
+    pub retry_secs: u64,
+    pub request_timeout_ms: u64,
+    pub unknown_power_shutdown_secs: Option<u64>,
+    pub failure_notify: Vec<String>,
 }
 impl Default for Shutdown {
     fn default() -> Self {
@@ -268,6 +274,11 @@ impl Default for Shutdown {
             preparation_secs: 5,
             max_deferral_secs: 10,
             arm: false,
+            attempts: 5,
+            retry_secs: 3,
+            request_timeout_ms: 3000,
+            unknown_power_shutdown_secs: None,
+            failure_notify: vec![],
         }
     }
 }
@@ -376,6 +387,10 @@ pub struct Config {
     pub timeout_ms: u64,
     #[serde(default)]
     pub retries: u8,
+    #[serde(default = "default_hook_workers")]
+    pub hook_workers: usize,
+    #[serde(default = "default_exec_interval")]
+    pub exec_min_interval_ms: u64,
     #[serde(default)]
     pub mode: Mode,
     #[serde(default)]
@@ -395,6 +410,14 @@ pub struct Config {
     #[serde(default)]
     pub hooks: BTreeMap<String, Hook>,
     pub rules: Vec<Rule>,
+}
+
+fn default_exec_interval() -> u64 {
+    250
+}
+
+fn default_hook_workers() -> usize {
+    2
 }
 
 pub fn load(path: &Path) -> Result<Config, String> {
@@ -436,8 +459,28 @@ impl Config {
         {
             return Err("invalid NUT settings or acquisition exceeds 5s budget".into());
         }
+        if self.mode == Mode::NutManaged && self.shutdown.arm {
+            return Err("NUT-managed output control has no authorized broker".into());
+        }
         if self.mode == Mode::DryRun && self.shutdown.arm {
             return Err("shutdown.arm must be false in dry_run".into());
+        }
+        if !(1..=8).contains(&self.hook_workers)
+            || !(100..=60000).contains(&self.exec_min_interval_ms)
+            || !(1..=10).contains(&self.shutdown.attempts)
+            || !(1..=60).contains(&self.shutdown.retry_secs)
+            || !(100..=5000).contains(&self.shutdown.request_timeout_ms)
+            || self
+                .shutdown
+                .unknown_power_shutdown_secs
+                .is_some_and(|value| !(5..=3600).contains(&value))
+            || self
+                .shutdown
+                .failure_notify
+                .iter()
+                .any(|id| !matches!(self.actions.get(id), Some(Action::Notify { .. })))
+        {
+            return Err("invalid hook concurrency, shutdown retries, uncertainty policy or failure notification".into());
         }
         if self.shutdown.max_deferral_secs > 120
             || self.shutdown.preparation_secs > self.shutdown.max_deferral_secs
@@ -617,9 +660,20 @@ impl Config {
                     rule.id
                 ));
             }
+            let external = protective
+                || rule
+                    .actions
+                    .iter()
+                    .chain(&rule.recovery_actions)
+                    .any(|id| matches!(self.actions[id], Action::Notify { .. }));
+            if external && rule.max_runs > 1 && (rule.max_runs > 10 || rule.cooldown_secs < 30) {
+                return Err(
+                    "external reminders require at least 30s cooldown and at most 10 runs".into(),
+                );
+            }
             self.check_condition(
                 &rule.when,
-                protective,
+                external,
                 0,
                 &mut BTreeSet::new(),
                 &mut BTreeSet::new(),
@@ -627,7 +681,7 @@ impl Config {
             if let Some(inverse) = &rule.recover_when {
                 self.check_condition(
                     inverse,
-                    protective,
+                    external,
                     0,
                     &mut BTreeSet::new(),
                     &mut BTreeSet::new(),

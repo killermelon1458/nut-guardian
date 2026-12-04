@@ -28,30 +28,49 @@ Worker and writer queues have fixed capacities. Dropped work generates audit
 records where the logging queue has space. The worker timers and shutdown
 dispatch are independent of alert-provider performance.
 
-State writes use a mode-0600 temporary file and atomic rename, with data and
-parent directory synchronization for durable changes. Runtime snapshots use
-atomic replacement under systemd's runtime directory. Persistent JSON includes
-power history, outage and shutdown deadlines, rule runs and latches,
-shutdown commitment, workload ownership, attempts, lockouts and alarm state.
-Only meaningful state changes write durable state. Linux boot time is used for
-control, and wall time for timestamps. A same-boot service restart retains
-deadlines and resets sample streaks. Across a host reboot, unresolved outage
-deadlines are conservatively treated as due and recovery counters are
-re-anchored. A corrupt state file creates an uncertain startup and supplies
-no recovery ownership. Missing state provides no evidence of an earlier
-outage. If a persistent write fails, the daemon continues observing and
-protecting and inhibits new recovery execution until persistence is healthy.
-An unavoidable ambiguity exists when a crash or filesystem failure occurs at
-the boundary between recording commitment and submitting the OS command.
-Use the audit to inspect such an incident. Syscalls blocked indefinitely by
-the kernel or a stalled storage device are outside the qualified timing model.
+State writes use one worker and generation-ordered snapshots. The worker
+writes and syncs two independently replaceable mode-0600 files in the state
+directory. A one-slot mailbox keeps the latest snapshot while disk is slow
+and prevents an older generation from overwriting a newer one. A separate
+same-boot checkpoint uses atomic replacement in the systemd runtime tmpfs
+and survives watchdog and process restarts. It avoids synchronous durable
+storage. Status, audit, and the broker lifecycle expose actual dispatch,
+decision and worker-start timestamps individually. Continued observation
+and protection are possible when the durable writer is failed or blocked.
+The lock and runtime paths are expected to be reliable local filesystems.
+The installed service uses tmpfs for its runtime path.
+
+An initialization marker distinguishes a fresh state directory from
+known loss, when evidence exists. Startup selects the newest valid disk
+or current-boot runtime generation. Invalid, missing, inaccessible or
+incompatible state is reported. If all recoverable state is lost after
+establishment, the daemon quarantines recovery. Admin acknowledgment
+releases the quarantine after review. A deleted directory and missing
+runtime copy can be indistinguishable from a first install. Neither the
+last power state, a lockout nor an outage deadline can be reconstructed
+from lost data while the UPS is unavailable. No filesystem redundancy
+guarantees recovery if both copies are lost together. Recovery effects
+require acknowledgment of their reserved attempt generation from the
+durable writer. A held attempt is revalidated against current conditions.
+
+Linux boot time governs protection and wall time labels audit. A same-boot
+restart preserves rule duration starts, current outage history, and pending
+deadlines. Fresh samples are required for sample-count gates. On host reboot
+historical power, outage, and commitment are diagnostics only. The new boot
+establishes fresh protective authorization, and lockout budgets are
+conservatively re-anchored. The service sends readiness and loop-progress
+watchdog checks to systemd, with bounded acquisition. A stuck kernel,
+blocked runtime filesystem, or a process stopped by the scheduler is
+outside a userspace hard realtime guarantee.
 
 ## Build targets
 
 ```sh
-rustup toolchain install 1.85.1 --profile minimal
-rustup target add --toolchain 1.85.1 arm-unknown-linux-musleabihf aarch64-unknown-linux-musl
-export RUSTUP_TOOLCHAIN=1.85.1
+# Rustup reads rust-toolchain.toml and installs the pinned components.
+export PATH="$HOME/.cargo/bin:$PATH"
+rustup show active-toolchain
+cargo fetch --locked
+cargo build --release --locked --offline
 ./deploy/build.sh
 host=$(rustc -vV | sed -n 's/^host: //p')
 rust_lld="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
@@ -61,6 +80,13 @@ export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$rust_lld"
 ./deploy/build.sh aarch64-unknown-linux-musl
 readelf -h -A target/arm-unknown-linux-musleabihf/release/nut-guardian
 ```
+
+Obtuse uses permanent user-local `~/.rustup` and `~/.cargo`. An offline
+build needs the pinned compiler, target standard libraries, cached registry
+entries and crate sources, and the C/linker tools on the build machine.
+Cargo.lock retains the dependency versions. A fresh host without the
+Rustup and Cargo caches needs network access or separately supplied artifacts.
+No Python is required for the executable.
 
 Choose the native GNU build for Obtuse. Static musl artifacts avoid target
 glibc version constraints. The `arm` hard-float target uses ARMv6 and is the

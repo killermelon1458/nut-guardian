@@ -1,0 +1,15 @@
+# Separately reviewed, root-managed authorization artifact. The installer
+# never installs or starts this unit.
+[Unit]
+Description=NUT Guardian authorized host poweroff request
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --system --no-ask-password --no-block poweroff
+RemainAfterExit=yes
+TimeoutStartSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes

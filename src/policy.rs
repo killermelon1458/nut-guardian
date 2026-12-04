@@ -29,6 +29,7 @@ pub enum Phase {
     ShutdownDeferred,
     ShutdownCancelled,
     ShutdownCommitted,
+    ShutdownFailed,
     RecoveryPending,
     RecoveryActive,
     RecoveryLockedOut,
@@ -37,6 +38,7 @@ pub enum Phase {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Gate {
     since: Option<u64>,
+    #[serde(skip)]
     samples: u32,
 }
 impl Gate {
@@ -55,7 +57,7 @@ impl Gate {
 pub struct RuleState {
     pub active: bool,
     pub latched: bool,
-    #[serde(skip)]
+    #[serde(default)]
     activation: Gate,
     #[serde(skip)]
     recovery: Gate,
@@ -137,6 +139,53 @@ pub struct State {
     pub workloads: BTreeMap<String, Workload>,
     pub alarm: AlarmState,
     pub serial: u64,
+    #[serde(default)]
+    pub generation: u64,
+    #[serde(default)]
+    pub previous_boot: Option<BootHistory>,
+    #[serde(default)]
+    pub shutdown_execution: Option<ShutdownExecution>,
+    #[serde(default)]
+    pub exec_last_ms: BTreeMap<String, u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BootHistory {
+    boot_id: String,
+    outage_ms: Option<u64>,
+    last_power: Option<Power>,
+    committed: bool,
+    execution: Option<ShutdownExecution>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShutdownStage {
+    Committed,
+    DispatchAttempted,
+    RequestAccepted,
+    RequestRejected,
+    OutcomeUncertain,
+    RetryPending,
+    TerminalFailure,
+    Simulated,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShutdownExecution {
+    pub boot_id: String,
+    mode: crate::config::Mode,
+    pick: Pick,
+    emergency: bool,
+    pub deadline_ms: u64,
+    pub committed_ms: u64,
+    pub stage: ShutdownStage,
+    pub last_result: Option<ShutdownStage>,
+    pub attempts: u8,
+    pub next_ms: Option<u64>,
+    pub action_id: Option<String>,
+    pub dispatch_ms: Option<u64>,
+    pub notified: bool,
 }
 
 impl State {
@@ -156,6 +205,10 @@ impl State {
             workloads: BTreeMap::new(),
             alarm: AlarmState::default(),
             serial: 0,
+            generation: 0,
+            previous_boot: None,
+            shutdown_execution: None,
+            exec_last_ms: BTreeMap::new(),
         }
     }
 
@@ -163,36 +216,41 @@ impl State {
         let new_boot = self.boot_id != boot_id;
         // A restart invalidates sample streaks. Boot-clock outage deadlines survive service restarts.
         self.online_samples = 0;
-        for rule in self.rules.values_mut() {
-            if new_boot {
-                rule.last_run = rule.last_run.map(|_| now);
-            }
-            rule.activation = Gate::default();
-            rule.recovery = Gate::default();
-        }
-        if let Some(prep) = &mut self.preparation {
-            prep.critical_pending.clear(); // interrupted effects are uncertain
-            if new_boot {
-                prep.start_ms = now;
-                prep.due_ms = Some(now);
-                prep.priority_until_ms = now;
-                prep.maximum_ms = now;
-            }
-        }
         if new_boot {
+            if self.outage_ms.is_some() || self.committed || self.preparation.is_some() {
+                self.previous_boot = Some(BootHistory {
+                    boot_id: self.boot_id.clone(),
+                    outage_ms: self.outage_ms,
+                    last_power: self.last_power,
+                    committed: self.committed,
+                    execution: self.shutdown_execution.take(),
+                });
+            }
             self.boot_id = boot_id;
             self.committed = false;
-            self.loss_ms = self.loss_ms.map(|_| now);
-            if self.outage_ms.is_some() {
-                self.outage_ms = Some(now);
-                self.preparation.get_or_insert(Preparation {
-                    start_ms: now,
-                    due_ms: Some(now),
-                    priority_until_ms: now,
-                    maximum_ms: now,
-                    critical_pending: BTreeSet::new(),
-                    trigger: None,
-                });
+            self.shutdown_execution = None;
+            self.last_power = None;
+            self.outage_ms = None;
+            self.loss_ms = None;
+            self.preparation = None;
+            self.phase = Phase::Normal;
+            self.rules.clear();
+            self.exec_last_ms.clear();
+            self.alarm = AlarmState::default();
+        } else {
+            for rule in self.rules.values_mut() {
+                rule.activation.samples = 0;
+                rule.recovery = Gate::default();
+            }
+            if let Some(prep) = &mut self.preparation {
+                prep.critical_pending.clear();
+            }
+            if let Some(execution) = &mut self.shutdown_execution {
+                if execution.stage == ShutdownStage::DispatchAttempted {
+                    execution.stage = ShutdownStage::OutcomeUncertain;
+                    execution.last_result = Some(ShutdownStage::OutcomeUncertain);
+                    execution.next_ms = Some(now);
+                }
             }
         }
         for workload in self.workloads.values_mut() {
@@ -248,7 +306,7 @@ pub struct Pick {
     pub severity: Severity,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum EffectKind {
     Notify,
     Exec,
@@ -266,7 +324,7 @@ pub enum EffectKind {
     Beeper(Beeper),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Effect {
     pub id: String,
     pub pick: Pick,
@@ -376,6 +434,7 @@ pub struct Engine<'a> {
     pub config: &'a Config,
     pub state: State,
     rules: Vec<&'a Rule>,
+    last_boot_ms: u64,
 }
 
 impl<'a> Engine<'a> {
@@ -397,10 +456,19 @@ impl<'a> Engine<'a> {
                 workload.pending = None;
             }
         }
+        if state
+            .shutdown_execution
+            .as_ref()
+            .is_some_and(|item| item.boot_id != state.boot_id || item.mode != config.mode)
+        {
+            state.committed = false;
+            state.shutdown_execution = None;
+        }
         Self {
             config,
             state,
             rules,
+            last_boot_ms: 0,
         }
     }
 
@@ -416,6 +484,15 @@ impl<'a> Engine<'a> {
     }
 
     pub fn next_shutdown_boundary(&self, now: u64) -> Option<u64> {
+        if let Some(retry) = self
+            .state
+            .shutdown_execution
+            .as_ref()
+            .and_then(|item| item.next_ms)
+        {
+            // Retry eligibility should wake the loop without pretending acquisition failed.
+            return (retry > now).then_some(retry);
+        }
         let prep = self.state.preparation.as_ref()?;
         let due = prep.due_ms?;
         if now < due {
@@ -433,6 +510,7 @@ impl<'a> Engine<'a> {
 
     pub fn step(&mut self, mut sample: Sample, clock: Clock) -> Decision {
         let now = clock.boot_ms;
+        self.last_boot_ms = now;
         let mut decision = Decision::new();
         let old_phase = self.state.phase;
         let age = sample.acquired_boot_ms.map_or_else(
@@ -475,6 +553,7 @@ impl<'a> Engine<'a> {
                 (active, recovered)
             })
             .collect();
+        let confirmed_online = self.state.online_samples >= 2;
         let mut picks = Vec::new();
         for (rule, (active, recovered)) in
             self.rules.iter().copied().zip(conditions.iter().copied())
@@ -486,6 +565,11 @@ impl<'a> Engine<'a> {
                 }
                 if !state.latched
                     && active != Some(true)
+                    && (confirmed_online
+                        || !rule
+                            .recovery_actions
+                            .iter()
+                            .any(|id| matches!(self.config.actions[id], Action::Cancel)))
                     && state.recovery.update(
                         recovered,
                         now,
@@ -527,9 +611,23 @@ impl<'a> Engine<'a> {
                 }
                 continue;
             }
+            let samples = if rule
+                .actions
+                .iter()
+                .any(|id| matches!(self.config.actions[id], Action::Cancel))
+            {
+                rule.samples.max(2)
+            } else {
+                rule.samples
+            };
             if state
                 .activation
-                .update(active, now, rule.duration_secs, rule.samples)
+                .update(active, now, rule.duration_secs, samples)
+                && (confirmed_online
+                    || !rule
+                        .actions
+                        .iter()
+                        .any(|id| matches!(self.config.actions[id], Action::Cancel)))
             {
                 let incident = self.state.id(now);
                 let state = self.state.rules.get_mut(&rule.id).unwrap();
@@ -570,7 +668,24 @@ impl<'a> Engine<'a> {
             .find(|pick| matches!(self.config.actions[&pick.action], Action::Cancel))
             .cloned();
         let battery_history = self.state.outage_ms.is_some();
-        let confirmed_online = self.state.online_samples >= 2;
+        if self.state.committed
+            && self.state.shutdown_execution.is_none()
+            && self.config.mode != crate::config::Mode::DryRun
+        {
+            // Legacy commitments have no execution evidence or mode. Require current battery evidence.
+            if sample.power() == Some(Power::Battery) {
+                self.state.committed = false;
+                let pick = Pick {
+                    incident: self.state.id(now),
+                    rule: "legacy_commitment".into(),
+                    action: "commit".into(),
+                    severity: Severity::Critical,
+                };
+                self.commit(pick, false, now, &mut decision);
+            } else if confirmed_online {
+                self.state.committed = false;
+            }
+        }
         if confirmed_online
             && self.state.committed
             && self.config.mode == crate::config::Mode::DryRun
@@ -578,6 +693,7 @@ impl<'a> Engine<'a> {
             && shutdown.is_none()
         {
             self.state.committed = false;
+            self.state.shutdown_execution = None;
             decision
                 .audit
                 .push(json!({"event":"dry_run_incident_closed","severity":"info"}));
@@ -618,6 +734,18 @@ impl<'a> Engine<'a> {
                     self.commit(pick, false, now, &mut decision);
                 }
             }
+            if self
+                .state
+                .preparation
+                .as_ref()
+                .is_some_and(|prep| prep.due_ms.is_none() && now >= prep.maximum_ms)
+            {
+                self.state.preparation = None;
+                self.state.phase = Phase::ShutdownCancelled;
+                decision
+                    .audit
+                    .push(json!({"event":"preparation_expired","severity":"warning"}));
+            }
             if let Some(prep) = &self.state.preparation {
                 if let Some(due) = prep.due_ms.filter(|due| now >= *due) {
                     // One fresh online sample may have arrived just before the deadline.
@@ -641,6 +769,23 @@ impl<'a> Engine<'a> {
                 }
             }
         }
+        if !self.state.committed
+            && self.state.last_power.is_none()
+            && self
+                .config
+                .shutdown
+                .unknown_power_shutdown_secs
+                .is_some_and(|seconds| elapsed(now, self.state.loss_ms, seconds))
+        {
+            let pick = Pick {
+                incident: self.state.id(now),
+                rule: "unknown_power_timeout".into(),
+                action: "commit".into(),
+                severity: Severity::Critical,
+            };
+            self.commit(pick, false, now, &mut decision);
+        }
+        self.shutdown_progress(now, &mut decision);
         if confirmed_online && self.state.preparation.is_none() && !self.state.committed {
             self.state.outage_ms = None;
         }
@@ -652,7 +797,17 @@ impl<'a> Engine<'a> {
                     self.emit(pick, EffectKind::Notify, now, &mut decision);
                 }
                 Action::Exec { .. } => {
-                    self.emit(pick, EffectKind::Exec, now, &mut decision);
+                    let ready = self
+                        .state
+                        .exec_last_ms
+                        .get(&pick.action)
+                        .is_none_or(|previous| now.saturating_sub(*previous) >= 1000);
+                    if ready {
+                        self.state.exec_last_ms.insert(pick.action.clone(), now);
+                        self.emit(pick, EffectKind::Exec, now, &mut decision);
+                    } else {
+                        decision.record("exec_rate_limited", &pick, Value::Null);
+                    }
                 }
                 Action::Mitigate { hook } if !self.state.committed => {
                     self.mitigate(pick, hook, now, &mut decision)
@@ -742,7 +897,16 @@ impl<'a> Engine<'a> {
         }
         self.recovery(&sample, now, &mut decision);
         if self.state.committed {
-            self.state.phase = Phase::ShutdownCommitted;
+            self.state.phase = if self
+                .state
+                .shutdown_execution
+                .as_ref()
+                .is_some_and(|item| item.stage == ShutdownStage::TerminalFailure)
+            {
+                Phase::ShutdownFailed
+            } else {
+                Phase::ShutdownCommitted
+            };
         } else if let Some(prep) = &self.state.preparation {
             if self.state.phase != Phase::ShutdownDeferred {
                 self.state.phase = if prep.due_ms.is_some() {
@@ -802,13 +966,105 @@ impl<'a> Engine<'a> {
             return;
         }
         self.state.committed = true;
+        let deadline = if emergency {
+            now
+        } else {
+            self.state
+                .preparation
+                .as_ref()
+                .and_then(|prep| prep.due_ms)
+                .unwrap_or(now)
+        };
         self.state.preparation = None;
-        decision.record(
-            "shutdown_committed",
-            &pick,
-            json!({"emergency":emergency,"mode":self.config.mode}),
-        );
-        self.emit(pick, EffectKind::Shutdown { emergency }, now, decision);
+        decision.record("shutdown_committed",&pick,
+            json!({"emergency":emergency,"mode":self.config.mode,"protective_deadline_boot_ms":deadline}));
+        self.state.shutdown_execution = Some(ShutdownExecution {
+            boot_id: self.state.boot_id.clone(),
+            mode: self.config.mode,
+            pick: pick.clone(),
+            emergency,
+            deadline_ms: deadline,
+            committed_ms: now,
+            stage: ShutdownStage::Committed,
+            last_result: None,
+            attempts: 0,
+            next_ms: Some(now),
+            action_id: None,
+            dispatch_ms: None,
+            notified: false,
+        });
+    }
+
+    pub fn advance_shutdown(&mut self, now: u64) -> Decision {
+        self.last_boot_ms = now;
+        let mut decision = Decision::new();
+        self.shutdown_progress(now, &mut decision);
+        decision
+    }
+
+    pub fn set_receipt_time(&mut self, now: u64) {
+        self.last_boot_ms = now;
+    }
+
+    fn shutdown_progress(&mut self, now: u64, decision: &mut Decision) {
+        let Some(item) = self.state.shutdown_execution.as_mut() else {
+            return;
+        };
+        if matches!(
+            item.stage,
+            ShutdownStage::RequestRejected | ShutdownStage::OutcomeUncertain
+        ) {
+            item.stage = if item.attempts < self.config.shutdown.attempts {
+                ShutdownStage::RetryPending
+            } else {
+                ShutdownStage::TerminalFailure
+            };
+        }
+        if item.stage == ShutdownStage::TerminalFailure && !item.notified {
+            item.next_ms = None;
+            item.notified = true;
+            let pick = item.pick.clone();
+            decision.record(
+                "shutdown_terminal_failure",
+                &pick,
+                json!({"attempts":item.attempts,"last_result":item.last_result}),
+            );
+            for action in &self.config.shutdown.failure_notify {
+                let mut notice = pick.clone();
+                notice.action = action.clone();
+                notice.severity = Severity::Critical;
+                self.emit(notice, EffectKind::Notify, now, decision);
+            }
+            return;
+        }
+        if !matches!(
+            item.stage,
+            ShutdownStage::Committed | ShutdownStage::RetryPending
+        ) || item.next_ms.is_none_or(|when| now < when)
+        {
+            return;
+        }
+        item.attempts += 1;
+        item.next_ms = None;
+        item.stage = if self.config.mode == crate::config::Mode::DryRun {
+            ShutdownStage::Simulated
+        } else {
+            ShutdownStage::DispatchAttempted
+        };
+        let (pick, emergency) = (item.pick.clone(), item.emergency);
+        let id = self.emit(pick, EffectKind::Shutdown { emergency }, now, decision);
+        self.state.shutdown_execution.as_mut().unwrap().action_id = Some(id);
+    }
+
+    pub fn shutdown_dispatched(&mut self, id: &str, now: u64) {
+        if let Some(item) = self
+            .state
+            .shutdown_execution
+            .as_mut()
+            .filter(|item| item.action_id.as_deref() == Some(id))
+        {
+            item.dispatch_ms = Some(now);
+        }
     }
 
     fn prepare(
@@ -910,11 +1166,55 @@ impl<'a> Engine<'a> {
         id
     }
 
+    pub fn recovery_job_valid(&self, effect: &Effect, sample: &Sample, now: u64) -> bool {
+        let EffectKind::Hook {
+            hook,
+            recovery: true,
+        } = &effect.kind
+        else {
+            return false;
+        };
+        let name = &self.config.hooks[hook].workload;
+        if self.state.uncertain_start
+            || self.state.committed
+            || self.state.preparation.is_some()
+            || self.state.online_samples < 2
+            || sample.power() != Some(Power::Online)
+            || !self.state.workloads.get(name).is_some_and(|work| {
+                work.running.as_ref() == Some(&effect.id)
+                    && work.ownership == Ownership::Owned
+                    && work.locked_ms.is_none()
+            })
+        {
+            return false;
+        }
+        let Some(rule) = self.rules.iter().find(|rule| rule.id == effect.pick.rule) else {
+            return false;
+        };
+        let mut eval = self.evaluate(sample, now);
+        let eligible = if rule.recovery_actions.contains(&effect.pick.action) {
+            rule.recover_when
+                .as_ref()
+                .map_or_else(|| rule.when.as_str(), String::as_str)
+        } else {
+            &rule.when
+        };
+        let expect =
+            !(rule.recovery_actions.contains(&effect.pick.action) && rule.recover_when.is_none());
+        if eval.condition(eligible) != Some(expect) {
+            return false;
+        }
+        !self.rules.iter().any(|rule| rule.actions.iter().any(|action|
+            matches!(&self.config.actions[action],Action::Mitigate {hook} if self.config.hooks[hook].workload==*name))
+            && eval.condition(&rule.when)!=Some(false))
+    }
+
     fn recovery(&mut self, sample: &Sample, now: u64, decision: &mut Decision) {
         let allowed = sample.power() == Some(Power::Online)
             && self.state.online_samples >= 2
             && self.state.preparation.is_none()
-            && !self.state.committed;
+            && !self.state.committed
+            && !self.state.uncertain_start;
         let (readiness, mitigation_blockers) = {
             let mut eval = self.evaluate(sample, now);
             let mut readiness = BTreeMap::new();
@@ -1159,6 +1459,25 @@ impl<'a> Engine<'a> {
     }
 
     pub fn receipt(&mut self, receipt: Receipt) -> Value {
+        if let Some(item) = self.state.shutdown_execution.as_mut().filter(|item| {
+            item.stage == ShutdownStage::DispatchAttempted
+                && item.action_id.as_deref() == Some(&receipt.id)
+        }) {
+            let result = match receipt.outcome {
+                Outcome::Changed | Outcome::Noop => ShutdownStage::RequestAccepted,
+                Outcome::Failed => ShutdownStage::RequestRejected,
+                Outcome::Uncertain => ShutdownStage::OutcomeUncertain,
+                Outcome::Simulated => ShutdownStage::Simulated,
+            };
+            item.stage = result;
+            item.last_result = Some(result);
+            if matches!(
+                result,
+                ShutdownStage::RequestRejected | ShutdownStage::OutcomeUncertain
+            ) {
+                item.next_ms = Some(after(self.last_boot_ms, self.config.shutdown.retry_secs));
+            }
+        }
         if receipt.alarm && self.state.alarm.pending.as_ref() == Some(&receipt.id) {
             self.state.alarm.pending = None;
             self.state.alarm.acknowledged =

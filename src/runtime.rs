@@ -3,6 +3,7 @@ use crate::execute::{self, Job, Workers};
 use crate::logging::{self, Logger};
 use crate::nut::{self, Client, Sample};
 use crate::policy::{Clock, EffectKind, Engine, Phase, State};
+use crate::store::{self, Store};
 use nix::fcntl::{Flock, FlockArg};
 use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
 use nix::time::{clock_gettime, ClockId};
@@ -38,7 +39,7 @@ pub struct Paths {
     pub logs: PathBuf,
 }
 
-fn create_private(path: &Path) -> io::Result<()> {
+pub(crate) fn create_private(path: &Path) -> io::Result<()> {
     let mut make = fs::DirBuilder::new();
     make.recursive(true).mode(0o700).create(path)?;
     let meta = fs::symlink_metadata(path)?;
@@ -71,7 +72,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
     serde_json::from_slice(&data).map_err(io::Error::other)
 }
 
-fn atomic(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
+pub(crate) fn atomic(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     let temp = path.with_extension("pending");
     match fs::remove_file(&temp) {
         Ok(()) => {}
@@ -99,7 +100,7 @@ fn publish(path: &Path, value: &impl Serialize) -> io::Result<()> {
     atomic(path, &serde_json::to_vec(value)?, false)
 }
 
-fn lock(path: &Path) -> io::Result<Flock<File>> {
+pub(crate) fn lock(path: &Path) -> io::Result<Flock<File>> {
     let options = |write| {
         let mut flags = OpenOptions::new();
         flags
@@ -195,73 +196,117 @@ fn audit(logger: &mut Logger, mut record: Value, now: Clock) {
 }
 
 pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
+    run_with_warning(config, paths, None)
+}
+
+pub fn service_config(
+    primary: &Path,
+    fallback: &Path,
+    scope: &str,
+) -> Result<(Config, Option<String>), String> {
+    if !matches!(scope, "user" | "system") {
+        return Err("invalid service scope".into());
+    }
+    let checked = crate::config::load(primary).and_then(|config| {
+        if scope == "user" || config.mode == Mode::DryRun {
+            dry_only(&config)?;
+        } else {
+            crate::execute::validate_host_deployment(&config)?;
+        }
+        Ok(config)
+    });
+    match checked {
+        Ok(config) => Ok((config, None)),
+        Err(error) => {
+            let mut fallback=crate::config::load(fallback).map_err(|other|
+                format!("operator profile rejected ({error}); observation fallback unavailable ({other})"))?;
+            dry_only(&fallback)?;
+            for rule in &mut fallback.rules {
+                rule.actions.retain(|id| {
+                    !matches!(fallback.actions[id], crate::config::Action::Notify { .. })
+                });
+                rule.recovery_actions.retain(|id| {
+                    !matches!(fallback.actions[id], crate::config::Action::Notify { .. })
+                });
+            }
+            fallback.rules.retain(|rule| !rule.actions.is_empty());
+            fallback.alarm.notify.clear();
+            fallback.recovery.notify.clear();
+            for policy in fallback.workloads.values_mut() {
+                policy.notify.clear();
+            }
+            fallback.shutdown.failure_notify.clear();
+            fallback.logging.journal = true;
+            fallback.logging.severity = Severity::Warning.min(fallback.logging.severity);
+            Ok((fallback, Some(error)))
+        }
+    }
+}
+
+pub fn run_with_warning(
+    config: Arc<Config>,
+    paths: &Paths,
+    profile_problem: Option<String>,
+) -> Result<(), String> {
     if nix::unistd::geteuid().is_root() {
         return Err("daemon must run unprivileged".into());
     }
-    execute::validate_live_paths(&config)?;
     create_private(&paths.runtime).map_err(|e| format!("runtime directory: {e}"))?;
     let _running = lock(&paths.runtime.join("daemon.lock"))
         .map_err(|e| format!("another daemon or invalid runtime lock: {e}"))?;
-    let state_dir = create_private(&paths.state);
-    let _state = if state_dir.is_ok() {
-        match lock(&paths.state.join("daemon.lock")) {
-            Ok(lock) => Some(lock),
-            Err(e) if e.raw_os_error() == Some(nix::libc::EAGAIN) => {
-                return Err("state directory already in use".into())
-            }
-            Err(_) => None,
-        }
-    } else {
-        None
-    };
-    let can_write = _state.is_some();
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")
         .map_err(|e| e.to_string())?
         .trim()
         .to_owned();
-    let state_file = paths.state.join("state.json");
-    let timestamp = clock();
-    let (mut state, error) = match read_json::<State>(&state_file) {
-        Ok(state) if state.version == 1 && nut::token(&state.boot_id) => (state, None),
-        result => {
-            let corrupt = !matches!(&result,Err(e) if e.kind()==io::ErrorKind::NotFound);
-            let mut state = State::new(boot.clone());
-            state.uncertain_start = corrupt || !can_write;
-            (
-                state,
-                if corrupt {
-                    Some("state unavailable or corrupt; recovery ownership suppressed")
-                } else {
-                    None
-                },
-            )
-        }
+    let checkpoint = paths.runtime.join(if profile_problem.is_some() {
+        "observation-safety.json"
+    } else {
+        "safety.json"
+    });
+    let state_root = if profile_problem.is_some() {
+        paths.state.join("observation")
+    } else {
+        paths.state.clone()
     };
+    let runtime_copy = store::checked(&checkpoint)
+        .ok()
+        .filter(|item| item.boot_id == boot);
+    let (store, initial) = Store::start(state_root).map_err(|error| error.to_string())?;
+    let timestamp = clock();
+    let same_boot_checkpoint = runtime_copy.is_some();
+    let selected = runtime_copy
+        .into_iter()
+        .chain(initial.state)
+        .max_by_key(|item| item.generation);
+    let mut state = selected.unwrap_or_else(|| {
+        let mut state = State::new(boot.clone());
+        state.uncertain_start = initial.established;
+        state
+    });
+    let error = initial.problem.or_else(|| {
+        if !initial.established && !same_boot_checkpoint {
+            Some("no previous safety state was found".into())
+        } else {
+            None
+        }
+    });
     state.restore(boot, timestamp.boot_ms);
     let mut engine = Engine::new(&config, state);
-    let mut log_settings = config.logging.clone();
-    let log_error = if log_settings.telemetry || log_settings.events || log_settings.text {
-        create_private(&paths.logs).err()
-    } else {
-        None
-    };
-    if log_error.is_some() {
-        log_settings.telemetry = false;
-        log_settings.events = false;
-        log_settings.text = false;
-    }
-    let mut logger = Logger::new(&paths.logs, log_settings.clone()).map_err(|e| e.to_string())?;
-    if let Some(error) = log_error {
-        audit(
-            &mut logger,
-            json!({"event":"log_directory_unavailable","detail":error.to_string(),"severity":"warning"}),
-            timestamp,
-        );
-    }
+    let log_settings = config.logging.clone();
+    let mut logger =
+        Logger::new(&paths.logs, log_settings.clone()).map_err(|error| error.to_string())?;
     if let Some(error) = error {
         audit(
             &mut logger,
             json!({"event":"state_unavailable","detail":error,"severity":"warning"}),
+            timestamp,
+        );
+    }
+    let profile_fallback = profile_problem.is_some();
+    if let Some(problem) = profile_problem {
+        audit(
+            &mut logger,
+            json!({"event":"profile_fallback","severity":"critical","detail":problem}),
             timestamp,
         );
     }
@@ -273,20 +318,55 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
     );
     let mut client = client(&config);
     let mut last_state = Vec::new();
+    let mut held_recovery: BTreeMap<String, (u64, Job)> = BTreeMap::new();
+    let watchdog = Watchdog::new();
     let mut last_error = None;
     let mut last_sample = None;
     let mut last_logged = None;
     let mut last_health = None;
+    let mut external_fsd = false;
     let mut last_state_write_err = None;
+    watchdog.send("READY=1");
     loop {
         let start = Instant::now();
         let sampled_at = clock().boot_ms;
+        let retry = engine.advance_shutdown(sampled_at);
+        let mut audit_records = retry.audit;
+        for effect in retry.effects {
+            dispatch(
+                &config,
+                &workers,
+                &mut engine,
+                Job {
+                    effect,
+                    context: Arc::new(Value::Null),
+                },
+                &mut audit_records,
+            );
+        }
         let boundary = engine
             .next_shutdown_boundary(sampled_at)
             .map(|deadline| (deadline, config.timeout_ms));
         let current = acquire(&mut client, config.retries, boundary);
         let now = clock();
-        let mut audit_records = Vec::new();
+        engine.set_receipt_time(now.boot_ms);
+        if let Some(store) = &store {
+            while let Ok(error) = store.errors.try_recv() {
+                if last_state_write_err
+                    .is_none_or(|time: u64| now.boot_ms.saturating_sub(time) >= 60_000)
+                {
+                    last_state_write_err = Some(now.boot_ms);
+                    audit_records.push(
+                        json!({"event":"state_write_failed","detail":error,"severity":"critical"}),
+                    );
+                }
+            }
+        }
+        while let Ok((id, time)) = workers.shutdown_started.try_recv() {
+            engine.shutdown_dispatched(&id, time.boot_ms);
+            audit_records.push(json!({"event":"shutdown_request_started","action_id":id,
+                "request_start_boot_ms":time.boot_ms,"request_start_wall_ms":time.wall_ms,"severity":"critical"}));
+        }
         while let Ok(receipt) = workers.receipts.try_recv() {
             let report = receipt.alarm
                 && matches!(
@@ -328,6 +408,22 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
                         audit_records.push(json!({"event":"recovery_lockout_reset","detail":name,"severity":"warning"}));
                     }
                 }
+                if let Some(name) = reset["ownership"].as_str() {
+                    if let Some(work) = engine.state.workloads.get_mut(name).filter(|work| {
+                        work.running.is_none()
+                            && work.ownership == crate::policy::Ownership::Uncertain
+                    }) {
+                        work.ownership = crate::policy::Ownership::Unowned;
+                        work.pending = None;
+                        audit_records.push(json!({"event":"recovery_ownership_reconciled","detail":name,"severity":"warning"}));
+                    }
+                }
+                if reset["state_uncertainty"] == "confirmed" && engine.state.uncertain_start {
+                    engine.state.uncertain_start = false;
+                    audit_records.push(
+                        json!({"event":"state_uncertainty_acknowledged","severity":"warning"}),
+                    );
+                }
                 if let Some(id) = reset["rule"].as_str() {
                     if let Some(rule) = engine.state.rules.get_mut(id) {
                         rule.latched = false;
@@ -340,24 +436,20 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
         }
         let mut decision = engine.step(current.clone(), now);
         audit_records.append(&mut decision.audit);
+        let fsd = current.flags().is_some_and(|flags| flags.contains("FSD"));
+        if fsd && !external_fsd {
+            audit_records.push(json!({"event":"external_nut_fsd","severity":"critical",
+                "detail":"external NUT controller announced FSD; it owns the native operation"}));
+        }
+        external_fsd = fsd;
         let healthy = current.power().is_some();
         if last_health != Some(healthy) {
             audit_records.push(json!({"event":if healthy {"communication_healthy"} else {"communication_degraded"},
                 "severity":if healthy {Severity::Info} else {Severity::Warning},"detail":current.error}));
             last_health = Some(healthy);
         }
-        let mitigating = decision.effects.iter().any(|effect| {
-            matches!(
-                effect.kind,
-                EffectKind::Hook {
-                    recovery: false,
-                    ..
-                }
-            )
-        });
         workers.inhibit_recovery.store(
-            mitigating
-                || engine.state.preparation.is_some()
+            engine.state.preparation.is_some()
                 || engine.state.committed
                 || engine.state.online_samples < 2,
             Ordering::Release,
@@ -371,60 +463,82 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
         } else {
             Arc::new(effect_context(&config, &engine.state, &current, now))
         };
+        // Hand off the highest-priority request before any filesystem operation.
+        decision.effects.retain(|effect| {
+            if !matches!(effect.kind, EffectKind::Shutdown { .. }) {
+                return true;
+            }
+            dispatch(
+                &config,
+                &workers,
+                &mut engine,
+                Job {
+                    effect: effect.clone(),
+                    context: context.clone(),
+                },
+                &mut audit_records,
+            );
+            false
+        });
         let encoded = serde_json::to_vec(&engine.state).map_err(|e| e.to_string())?;
-        if encoded != last_state
-            && last_state_write_err
-                .is_none_or(|time: u64| now.boot_ms.saturating_sub(time) >= 60_000)
-        {
-            let result = if can_write {
-                atomic(&state_file, &encoded, true)
-            } else {
-                Err(io::Error::other("state lock unavailable"))
+        if encoded != last_state {
+            engine.state.generation = engine.state.generation.saturating_add(1);
+            let data: Vec<u8> = serde_json::to_vec(&engine.state).map_err(|e| e.to_string())?;
+            // Service runtime directories are on tmpfs and preserved across service restarts.
+            // This copy provides same-boot crash continuity without a durable sync.
+            if let Err(error) = atomic(&checkpoint, &data, false) {
+                audit_records.push(json!({"event":"checkpoint_write_failed","detail":error.to_string(),"severity":"critical"}));
+            }
+            if let Some(store) = &store {
+                store.submit(engine.state.generation, Arc::from(data.as_slice()));
+            }
+            last_state = data;
+        }
+        for effect in decision.effects {
+            let job = Job {
+                effect,
+                context: context.clone(),
             };
-            match result {
-                Ok(()) => {
-                    last_state = encoded;
-                    last_state_write_err = None;
-                }
-                Err(e) => {
-                    last_state_write_err = Some(now.boot_ms);
-                    audit_records.push(json!({"event":"state_write_failed","detail":e.to_string(),"severity":"critical"}));
-                }
+            if let EffectKind::Hook { recovery: true, .. } = &job.effect.kind {
+                held_recovery.insert(job.effect.id.clone(), (engine.state.generation, job));
+            } else {
+                dispatch(&config, &workers, &mut engine, job, &mut audit_records);
             }
         }
-        // Shutdown is isolated from notification and hook queues. Its commitment
-        // is saved where possible before requesting the distinct OS operation.
-        decision
-            .effects
-            .sort_by_key(|effect| !matches!(effect.kind, EffectKind::Shutdown { .. }));
-        for effect in decision.effects {
-            audit_records.push(json!({"event":"action_dispatched","action_id":effect.id,"incident":effect.pick.incident,
-                "rule":effect.pick.rule,"action":effect.pick.action,"severity":effect.pick.severity}));
-            if matches!(effect.kind, EffectKind::Shutdown { .. }) {
-                audit_records.push(engine.receipt(execute::shutdown(&config, effect)));
-            } else if (!can_write || last_state_write_err.is_some())
-                && matches!(effect.kind, EffectKind::Hook { recovery: true, .. })
+        held_recovery.retain(|_, (generation, job)| {
+            if workers.inhibit_recovery.load(Ordering::Acquire)
+                || !engine.recovery_job_valid(&job.effect, &current, now.boot_ms)
             {
                 for mut receipt in execute::rejected(
                     &config,
                     Job {
-                        effect,
-                        context: context.clone(),
+                        effect: job.effect.clone(),
+                        context: job.context.clone(),
                     },
                 ) {
-                    receipt.detail =
-                        "recovery inhibited because durable state is unavailable".into();
+                    receipt.detail = "recovery cancelled while awaiting durable reservation".into();
                     audit_records.push(engine.receipt(receipt));
                 }
-            } else if let Err(job) = workers.dispatch(Job {
-                effect,
-                context: context.clone(),
-            }) {
-                for receipt in execute::rejected(&config, *job) {
-                    audit_records.push(engine.receipt(receipt));
-                }
+                return false;
             }
-        }
+            if store
+                .as_ref()
+                .is_some_and(|store| store.acknowledged(*generation))
+            {
+                dispatch(
+                    &config,
+                    &workers,
+                    &mut engine,
+                    Job {
+                        effect: job.effect.clone(),
+                        context: job.context.clone(),
+                    },
+                    &mut audit_records,
+                );
+                return false;
+            }
+            true
+        });
         let has_event = !audit_records.is_empty();
         for record in audit_records {
             audit(&mut logger, record, now);
@@ -446,7 +560,11 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
             last_sample = Some(now.boot_ms);
             last_logged = Some(current.clone());
         }
-        let status = snapshot(&config, &engine.state, &current, now);
+        let mut status = snapshot(&config, &engine.state, &current, now);
+        status["profile_fallback"] = json!(profile_fallback);
+        status["durability"] = json!({"current_generation":engine.state.generation,
+            "durable_generation":store.as_ref().map(Store::generation),
+            "recovery_reservations_waiting":held_recovery.len()});
         if let Err(error) = publish(&paths.runtime.join("status.json"), &status) {
             if last_error.is_none_or(|time: u64| now.boot_ms.saturating_sub(time) >= 60_000) {
                 last_error = Some(now.boot_ms);
@@ -462,7 +580,69 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
         if let Some(deadline) = engine.next_shutdown_boundary(now) {
             wait = wait.min(Duration::from_millis(deadline.saturating_sub(now)));
         }
-        thread::sleep(wait);
+        watchdog.send("WATCHDOG=1");
+        thread::sleep(wait.min(watchdog.interval));
+    }
+}
+
+fn dispatch(
+    config: &Config,
+    workers: &Workers,
+    engine: &mut Engine<'_>,
+    job: Job,
+    records: &mut Vec<Value>,
+) {
+    let actual = clock();
+    let effect = &job.effect;
+    records.push(
+        json!({"event":"action_dispatched","action_id":effect.id,"incident":effect.pick.incident,
+        "rule":effect.pick.rule,"action":effect.pick.action,"severity":effect.pick.severity,
+        "dispatch_boot_ms":actual.boot_ms,"dispatch_wall_ms":actual.wall_ms}),
+    );
+    if config.mode == Mode::DryRun && matches!(job.effect.kind, EffectKind::Shutdown { .. }) {
+        engine.shutdown_dispatched(&job.effect.id, actual.boot_ms);
+        records.push(engine.receipt(execute::shutdown(config, job.effect)));
+        return;
+    }
+    if let Err(job) = workers.dispatch(job) {
+        for receipt in execute::rejected(config, *job) {
+            records.push(engine.receipt(receipt));
+        }
+    }
+}
+
+struct Watchdog {
+    socket: Option<std::os::unix::net::UnixDatagram>,
+    interval: Duration,
+}
+impl Watchdog {
+    fn new() -> Self {
+        use std::os::linux::net::SocketAddrExt;
+        let advertised = std::env::var("WATCHDOG_USEC")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok());
+        let interval = advertised.map_or(Duration::MAX, |micros| {
+            Duration::from_micros((micros / 3).max(1000))
+        });
+        let socket = (|| {
+            let target = std::env::var("NOTIFY_SOCKET").ok()?;
+            let address = if let Some(name) = target.strip_prefix('@') {
+                std::os::unix::net::SocketAddr::from_abstract_name(name).ok()?
+            } else {
+                std::os::unix::net::SocketAddr::from_pathname(target).ok()?
+            };
+            let fd = std::os::unix::net::UnixDatagram::unbound().ok()?;
+            fd.set_nonblocking(true).ok()?;
+            fd.connect_addr(&address).ok()?;
+            Some(fd)
+        })();
+        Self { socket, interval }
+    }
+
+    fn send(&self, message: &str) {
+        if let Some(socket) = &self.socket {
+            let _ = socket.send(message.as_bytes());
+        }
     }
 }
 
@@ -483,12 +663,17 @@ pub fn snapshot(config: &Config, state: &State, current: &Sample, now: Clock) ->
 }
 
 pub fn reset(paths: &Paths, kind: &str, id: &str) -> Result<(), String> {
-    if !nut::token(id) || !matches!(kind, "rule" | "workload") {
+    if !nut::token(id)
+        || !matches!(
+            kind,
+            "rule" | "workload" | "ownership" | "state_uncertainty"
+        )
+    {
         return Err("invalid reset identifier".into());
     }
     let status: Value = read_json(&paths.runtime.join("status.json")).map_err(|e| e.to_string())?;
     let key = if kind == "rule" { "rules" } else { "workloads" };
-    if status["state"][key].get(id).is_none() {
+    if kind != "state_uncertainty" && status["state"][key].get(id).is_none() {
         return Err("identifier is absent from current state".into());
     }
     let _lock = lock(&paths.runtime.join("admin.lock")).map_err(|e| e.to_string())?;

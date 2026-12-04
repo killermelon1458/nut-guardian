@@ -5,6 +5,7 @@ host = "relic"
 poll_ms = 5000
 timeout_ms = 400
 retries = 1
+hook_workers = 1
 mode = "dry_run"
 
 [shutdown]

@@ -6,7 +6,7 @@ use nix::sys::signal::{killpg, Signal};
 use nix::unistd::{getegid, geteuid, Pid};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -15,7 +15,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command as Process, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,8 +30,10 @@ type HookLocks = BTreeMap<String, Mutex<()>>;
 
 pub struct Workers {
     side: SyncSender<Job>,
-    protection: SyncSender<Job>,
-    recovery: SyncSender<Job>,
+    commands: SyncSender<Job>,
+    hooks: HookPool,
+    shutdown: SyncSender<Job>,
+    pub shutdown_started: Receiver<(String, crate::policy::Clock)>,
     preparation: SyncSender<Job>,
     alarm: SyncSender<Job>,
     pub receipts: Receiver<Receipt>,
@@ -62,14 +64,40 @@ impl Workers {
             )
         };
         let side = make("notifications", 16, None)?;
-        let protection = make("mitigation", 8, None)?;
-        let recovery = make("recovery", 8, Some(inhibit_recovery.clone()))?;
+        let commands = make("commands", 8, None)?;
+        let hooks = HookPool::new(
+            config.clone(),
+            result.clone(),
+            locks.clone(),
+            inhibit_recovery.clone(),
+        )?;
+        let (shutdown, shutdown_jobs) = mpsc::sync_channel::<Job>(1);
+        let (request_start, shutdown_started) = mpsc::sync_channel(4);
+        let config_for_shutdown = config.clone();
+        let shutdown_results = result.clone();
+        thread::Builder::new()
+            .name("shutdown-request".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                while let Ok(job) = shutdown_jobs.recv() {
+                    let _ =
+                        request_start.try_send((job.effect.id.clone(), crate::runtime::clock()));
+                    if shutdown_results
+                        .send(crate::execute::shutdown(&config_for_shutdown, job.effect))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            })?;
         let preparation = make("preparation", 2, Some(abort_preparation.clone()))?;
         let alarm = make("alarm", 2, None)?;
         Ok(Self {
             side,
-            protection,
-            recovery,
+            commands,
+            hooks,
+            shutdown,
+            shutdown_started,
             preparation,
             alarm,
             receipts,
@@ -80,8 +108,9 @@ impl Workers {
 
     pub fn dispatch(&self, job: Job) -> Result<(), Box<Job>> {
         let sender = match &job.effect.kind {
-            EffectKind::Hook { recovery: true, .. } => &self.recovery,
-            EffectKind::Hook { .. } => &self.protection,
+            EffectKind::Hook { .. } => return self.hooks.submit(job),
+            EffectKind::Exec => &self.commands,
+            EffectKind::Shutdown { .. } => &self.shutdown,
             EffectKind::Preparation { .. } => &self.preparation,
             EffectKind::Beeper(_) => &self.alarm,
             _ => &self.side,
@@ -91,6 +120,100 @@ impl Workers {
                 mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job) => job,
             })
         })
+    }
+}
+
+#[derive(Default)]
+struct HookQueue {
+    waiting: VecDeque<(String, Job)>,
+    running: BTreeSet<String>,
+    closed: bool,
+}
+
+struct HookPool {
+    queue: Arc<(Mutex<HookQueue>, Condvar)>,
+    config: Arc<Config>,
+}
+
+impl HookPool {
+    fn new(
+        config: Arc<Config>,
+        results: SyncSender<Receipt>,
+        locks: Arc<HookLocks>,
+        inhibit: Arc<AtomicBool>,
+    ) -> io::Result<Self> {
+        let queue = Arc::new((Mutex::new(HookQueue::default()), Condvar::new()));
+        let pool = Self {
+            queue: queue.clone(),
+            config: config.clone(),
+        };
+        if config.hooks.is_empty() {
+            return Ok(pool);
+        }
+        for index in 0..config.hook_workers {
+            let queue = queue.clone();
+            let config = config.clone();
+            let results = results.clone();
+            let locks = locks.clone();
+            let inhibit = inhibit.clone();
+            thread::Builder::new()
+                .name(format!("workload-{index}"))
+                .stack_size(256 * 1024)
+                .spawn(move || {
+                    let (state, ready) = &*queue;
+                    loop {
+                        let (name, job) = {
+                            let mut state = state.lock().unwrap();
+                            loop {
+                                if state.closed {
+                                    return;
+                                }
+                                if let Some(index) = state
+                                    .waiting
+                                    .iter()
+                                    .position(|(name, _)| !state.running.contains(name))
+                                {
+                                    let pair = state.waiting.remove(index).unwrap();
+                                    state.running.insert(pair.0.clone());
+                                    break pair;
+                                }
+                                state = ready.wait(state).unwrap();
+                            }
+                        };
+                        for receipt in run(&config, job, Some(&inhibit), &locks) {
+                            if results.send(receipt).is_err() {
+                                return;
+                            }
+                        }
+                        state.lock().unwrap().running.remove(&name);
+                        ready.notify_all();
+                    }
+                })?;
+        }
+        Ok(pool)
+    }
+
+    fn submit(&self, job: Job) -> Result<(), Box<Job>> {
+        let EffectKind::Hook { hook, .. } = &job.effect.kind else {
+            unreachable!()
+        };
+        let name = self.config.hooks[hook].workload.clone();
+        let (state, ready) = &*self.queue;
+        let mut state = state.lock().unwrap();
+        if state.waiting.len() >= 16 {
+            return Err(Box::new(job));
+        }
+        state.waiting.push_back((name, job));
+        ready.notify_all();
+        Ok(())
+    }
+}
+
+impl Drop for HookPool {
+    fn drop(&mut self) {
+        let (state, ready) = &*self.queue;
+        state.lock().unwrap().closed = true;
+        ready.notify_all();
     }
 }
 
@@ -107,7 +230,17 @@ fn worker(
         .name(name.into())
         .stack_size(256 * 1024)
         .spawn(move || {
+            let mut last_exec: Option<Instant> = None;
             while let Ok(job) = receive.recv() {
+                if config.mode != Mode::DryRun && matches!(job.effect.kind, EffectKind::Exec) {
+                    if let Some(previous) = last_exec {
+                        thread::sleep(
+                            Duration::from_millis(config.exec_min_interval_ms)
+                                .saturating_sub(previous.elapsed()),
+                        );
+                    }
+                    last_exec = Some(Instant::now());
+                }
                 if let EffectKind::Preparation { hooks, deadline_ms } = &job.effect.kind {
                     preparation(
                         &config,
@@ -529,6 +662,17 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
 }
 
 pub fn shutdown(config: &Config, effect: Effect) -> Receipt {
+    shutdown_with(config, effect, validate_live_paths, |command| {
+        execute(command, &Value::Null, false, None, None).0
+    })
+}
+
+fn shutdown_with(
+    config: &Config,
+    effect: Effect,
+    authorize: impl FnOnce(&Config) -> Result<(), &'static str>,
+    submit: impl FnOnce(&Command) -> Outcome,
+) -> Receipt {
     let emergency = matches!(effect.kind, EffectKind::Shutdown { emergency: true });
     if config.mode == Mode::DryRun {
         return receipt(
@@ -554,21 +698,38 @@ pub fn shutdown(config: &Config, effect: Effect) -> Receipt {
             "shutdown unarmed",
         );
     }
-    let helper = match config.mode {
-        Mode::HostShutdown => "/usr/local/libexec/nut-guardian/host-poweroff",
-        Mode::NutManaged => "/usr/local/libexec/nut-guardian/nut-fsd",
-        Mode::DryRun => unreachable!(),
-    };
+    if let Err(detail) = authorize(config) {
+        return receipt(&effect, &effect.id, None, false, Outcome::Failed, detail);
+    }
     let command = Command {
-        argv: vec!["/usr/bin/sudo".into(), "-n".into(), helper.into()],
-        timeout_ms: 5000,
+        argv: broker_argv(),
+        timeout_ms: config.shutdown.request_timeout_ms,
         cwd: None,
         env: Default::default(),
         uid: None,
         gid: None,
     };
-    let (outcome, detail) = execute(&command, &Value::Null, false, None, None);
+    let outcome = submit(&command);
+    let detail = match outcome {
+        Outcome::Changed => "host shutdown broker accepted the request",
+        Outcome::Uncertain => "host shutdown broker response was uncertain",
+        _ => "host shutdown broker rejected the request or permission was denied",
+    };
     receipt(&effect, &effect.id, None, false, outcome, detail)
+}
+
+const BROKER_UNIT: &str = "nut-guardian-host-poweroff.service";
+fn broker_argv() -> Vec<String> {
+    [
+        "/usr/bin/systemctl",
+        "--system",
+        "--no-ask-password",
+        "start",
+        BROKER_UNIT,
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 fn set_nonblocking(handle: i32) -> io::Result<()> {
@@ -734,19 +895,74 @@ pub fn test_notification(config: &Config, action: String) -> Result<(), String> 
     }
 }
 
-pub fn validate_live_paths(config: &Config) -> Result<(), String> {
+pub fn validate_live_paths(config: &Config) -> Result<(), &'static str> {
     if config.mode == Mode::DryRun || !config.shutdown.arm {
         return Ok(());
     }
-    let helper = match config.mode {
-        Mode::HostShutdown => "/usr/local/libexec/nut-guardian/host-poweroff",
-        Mode::NutManaged => "/usr/local/libexec/nut-guardian/nut-fsd",
-        Mode::DryRun => unreachable!(),
+    if config.mode != Mode::HostShutdown {
+        return Err("NUT-managed broker is unavailable");
+    }
+    let service_uid = nix::unistd::User::from_name("nut-guardian")
+        .ok()
+        .flatten()
+        .map(|user| user.uid);
+    if service_uid != Some(geteuid()) {
+        return Err("host broker requires the dedicated nut-guardian account");
+    }
+    for path in [
+        "/etc/systemd/system/nut-guardian-host-poweroff.service",
+        "/etc/polkit-1/rules.d/49-nut-guardian-poweroff.rules",
+    ] {
+        let meta = fs::symlink_metadata(path)
+            .map_err(|_| "host shutdown broker authorization is absent")?;
+        if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+            return Err("host shutdown broker authorization must be root controlled");
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_host_deployment(config: &Config) -> Result<(), String> {
+    if config.mode != Mode::HostShutdown || !config.shutdown.arm || config.alarm.enabled {
+        return Err("host deployment requires armed host_shutdown and unmanaged beeper".into());
+    }
+    validate_live_paths(config)?;
+    let own_stat = fs::read_to_string("/proc/self/stat").map_err(|error| error.to_string())?;
+    let identity_start = own_stat
+        .rsplit_once(')')
+        .and_then(|(_, tail)| tail.split_ascii_whitespace().nth(19))
+        .ok_or("cannot establish process identity for authorization check")?;
+    let process = format!(
+        "{},{},{}",
+        std::process::id(),
+        identity_start,
+        geteuid().as_raw()
+    );
+    let command = Command {
+        argv: [
+            "/usr/bin/pkcheck",
+            "--action-id",
+            "org.freedesktop.systemd1.manage-units",
+            "--process",
+            &process,
+            "--detail",
+            "unit",
+            BROKER_UNIT,
+            "--detail",
+            "verb",
+            "start",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        timeout_ms: 1500,
+        cwd: None,
+        env: Default::default(),
+        uid: None,
+        gid: None,
     };
-    let meta = fs::symlink_metadata(helper)
-        .map_err(|_| "required root-controlled shutdown helper is absent")?;
-    if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o022 != 0 {
-        return Err("unsafe shutdown helper ownership or mode".into());
+    if execute(&command, &Value::Null, false, None, None).0 != Outcome::Changed {
+        return Err("host broker did not grant noninteractive authorization".into());
     }
     Ok(())
 }
@@ -875,5 +1091,215 @@ mod tests {
                 Outcome::Simulated
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod remediation_tests {
+    use super::*;
+
+    fn shutdown_effect() -> Effect {
+        Effect {
+            id: "id".into(),
+            kind: EffectKind::Shutdown { emergency: true },
+            pick: Pick {
+                incident: "fixture".into(),
+                rule: "emergency".into(),
+                action: "emergency".into(),
+                severity: Severity::Critical,
+            },
+        }
+    }
+
+    #[test]
+    fn broker_boundary_is_fixed_and_dry_run_or_denial_never_submits() {
+        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        assert_eq!(
+            shutdown_with(
+                &config,
+                shutdown_effect(),
+                |_| panic!("authorization in dry run"),
+                |_| panic!("dispatch in dry run")
+            )
+            .outcome,
+            Outcome::Simulated
+        );
+        config.mode = Mode::HostShutdown;
+        config.shutdown.arm = true;
+        let rejected = shutdown_with(
+            &config,
+            shutdown_effect(),
+            |_| Err("mock permission denied"),
+            |_| panic!("dispatch after denial"),
+        );
+        assert_eq!(rejected.outcome, Outcome::Failed);
+        let accepted = shutdown_with(
+            &config,
+            shutdown_effect(),
+            |_| Ok(()),
+            |command| {
+                assert_eq!(
+                    command.argv,
+                    [
+                        "/usr/bin/systemctl",
+                        "--system",
+                        "--no-ask-password",
+                        "start",
+                        "nut-guardian-host-poweroff.service"
+                    ]
+                );
+                assert_eq!(command.timeout_ms, config.shutdown.request_timeout_ms);
+                Outcome::Changed
+            },
+        );
+        assert_eq!(accepted.outcome, Outcome::Changed);
+        assert!(accepted.detail.contains("accepted"));
+    }
+
+    #[test]
+    fn failed_notifications_cannot_queue_a_generic_command() {
+        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        config.mode = Mode::HostShutdown;
+        let command = |path: &str| Command {
+            argv: vec![path.into()],
+            timeout_ms: 100,
+            cwd: None,
+            env: Default::default(),
+            uid: None,
+            gid: None,
+        };
+        config.actions.insert(
+            "fail".into(),
+            Action::Notify {
+                command: command("/usr/bin/false"),
+                template: String::new(),
+                retries: 3,
+            },
+        );
+        config.actions.insert(
+            "run".into(),
+            Action::Exec {
+                command: command("/usr/bin/true"),
+            },
+        );
+        let workers = Workers::new(Arc::new(config)).unwrap();
+        for (kind, label) in [(EffectKind::Notify, "fail"), (EffectKind::Exec, "run")] {
+            let mut effect = shutdown_effect();
+            effect.id = label.into();
+            effect.pick.action = label.into();
+            effect.kind = kind;
+            workers
+                .dispatch(Job {
+                    effect,
+                    context: Arc::new(Value::Null),
+                })
+                .map_err(|_| ())
+                .unwrap();
+        }
+        assert_eq!(
+            workers
+                .receipts
+                .recv_timeout(Duration::from_millis(500))
+                .unwrap()
+                .id,
+            "run"
+        );
+    }
+}
+
+#[cfg(test)]
+mod workload_tests {
+    use super::*;
+    use crate::config::Hook;
+
+    #[test]
+    fn stalled_workload_leaves_other_recovery_and_shutdown_dispatch_available() {
+        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        config.mode = Mode::HostShutdown;
+        config.alarm.enabled = false;
+        let command = |script: &str, timeout_ms| Command {
+            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+            timeout_ms,
+            cwd: None,
+            env: Default::default(),
+            uid: None,
+            gid: None,
+        };
+        let completed = r#"printf '{"version":1,"outcome":"changed"}'"#;
+        for (name, workload, script, timeout) in [
+            ("old", "a", "exec sleep 5", 650),
+            ("same", "a", completed, 1000),
+            ("other", "b", completed, 1000),
+        ] {
+            config.hooks.insert(
+                name.into(),
+                Hook {
+                    command: command(script, timeout),
+                    workload: workload.into(),
+                    critical: false,
+                    order: 0,
+                    parallel_group: None,
+                    failure: HookFailure::Continue,
+                },
+            );
+        }
+        let workers = Workers::new(Arc::new(config)).unwrap();
+        workers.inhibit_recovery.store(false, Ordering::Release);
+        for (name, recovery) in [
+            ("old", false),
+            ("same", true),
+            ("other", true),
+            ("shutdown", false),
+        ] {
+            let pick = Pick {
+                incident: "fixture".into(),
+                rule: "fixture".into(),
+                action: name.into(),
+                severity: Severity::Critical,
+            };
+            let kind = if name == "shutdown" {
+                EffectKind::Shutdown { emergency: true }
+            } else {
+                EffectKind::Hook {
+                    hook: name.into(),
+                    recovery,
+                }
+            };
+            workers
+                .dispatch(Job {
+                    effect: Effect {
+                        id: name.into(),
+                        pick,
+                        kind,
+                    },
+                    context: Arc::new(Value::Null),
+                })
+                .map_err(|_| ())
+                .unwrap();
+        }
+        let first = workers
+            .receipts
+            .recv_timeout(Duration::from_millis(400))
+            .unwrap();
+        let second = workers
+            .receipts
+            .recv_timeout(Duration::from_millis(400))
+            .unwrap();
+        assert!(["other", "shutdown"].contains(&first.id.as_str()));
+        assert!(["other", "shutdown"].contains(&second.id.as_str()));
+        let old = workers
+            .receipts
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(old.id, "old");
+        assert_eq!(old.outcome, Outcome::Uncertain);
+        assert_eq!(
+            workers
+                .receipts
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .id,
+            "same"
+        );
     }
 }

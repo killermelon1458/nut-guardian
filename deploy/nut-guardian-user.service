@@ -1,17 +1,23 @@
 [Unit]
 Description=NUT Guardian UPS monitoring
-After=network.target
+StartLimitIntervalSec=0
 
 [Service]
-Type=exec
-ExecStartPre=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml validate --initial
-ExecStart=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml --state %h/.local/state/nut-guardian --runtime %t/nut-guardian --logs %h/logs/nut_guardian run
+Type=notify
+NotifyAccess=main
+ExecStart=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml --fallback-config %h/.local/libexec/nut-guardian/observation.toml --state %h/.local/state/nut-guardian --runtime %t/nut-guardian --logs %h/logs/nut_guardian run-service user
 Restart=on-failure
-RestartSec=2s
+RestartSec=3s
+WatchdogSec=20s
+TimeoutStartSec=15s
 RuntimeDirectory=nut-guardian
 RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 UMask=0077
 NoNewPrivileges=yes
+CapabilityBoundingSet=
+LockPersonality=yes
+RestrictRealtime=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 KillMode=control-group
 TimeoutStopSec=3s

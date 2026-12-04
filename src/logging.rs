@@ -16,17 +16,52 @@ enum Message {
 pub struct Logger {
     queue: SyncSender<Message>,
     dropped: u64,
+    journal: Option<SyncSender<String>>,
+    journal_dropped: u64,
+    severity: Severity,
 }
 
 impl Logger {
     pub fn new(root: &Path, settings: Logging) -> io::Result<Self> {
         let root = root.to_owned();
+        let settings_severity = settings.severity;
         let (queue, receiver) = mpsc::sync_channel(64);
+        let journal = if settings.journal {
+            let (send, receive) = mpsc::sync_channel::<String>(64);
+            thread::Builder::new()
+                .name("journal".into())
+                .stack_size(256 * 1024)
+                .spawn(move || {
+                    while let Ok(line) = receive.recv() {
+                        let _ = writeln!(io::stdout().lock(), "{line}");
+                    }
+                })?;
+            Some(send)
+        } else {
+            None
+        };
+        let journal_errors = journal.clone();
         thread::Builder::new()
             .name("logging".into())
             .stack_size(256 * 1024)
             .spawn(move || {
+                let mut settings = settings;
+                if settings.events || settings.text || settings.telemetry {
+                    if let Err(error) = crate::runtime::create_private(&root) {
+                        if let Some(channel) = &journal_errors {
+                            let _ = channel.try_send(
+                                serde_json::json!({"event":"log_directory_unavailable",
+                                "severity":"warning","detail":error.to_string()})
+                                .to_string(),
+                            );
+                        }
+                        settings.events = false;
+                        settings.text = false;
+                        settings.telemetry = false;
+                    }
+                }
                 let mut writer = Writer::new(&root, settings);
+                writer.journal_errors = journal_errors;
                 let mut flush = Instant::now();
                 loop {
                     let interval = Duration::from_secs(writer.settings.flush_secs.max(1));
@@ -45,7 +80,13 @@ impl Logger {
                     }
                 }
             })?;
-        Ok(Self { queue, dropped: 0 })
+        Ok(Self {
+            queue,
+            dropped: 0,
+            journal,
+            journal_dropped: 0,
+            severity: settings_severity,
+        })
     }
 
     fn push(&mut self, message: Message) {
@@ -62,6 +103,20 @@ impl Logger {
     }
 
     pub fn event(&mut self, record: Value) {
+        if severity(&record) < self.severity {
+            return;
+        }
+        if let Some(journal) = &self.journal {
+            if self.journal_dropped > 0 {
+                let message = serde_json::json!({"event":"journal_queue_overflow","severity":"warning","dropped":self.journal_dropped});
+                if journal.try_send(message.to_string()).is_ok() {
+                    self.journal_dropped = 0;
+                }
+            }
+            if journal.try_send(record.to_string()).is_err() {
+                self.journal_dropped = self.journal_dropped.saturating_add(1);
+            }
+        }
         self.push(Message::Event(record));
     }
     pub fn telemetry(&mut self, record: Value) {
@@ -119,12 +174,22 @@ pub fn telemetry_due(
     }
 }
 
+fn severity(event: &Value) -> Severity {
+    match event["severity"].as_str() {
+        Some("critical") => Severity::Critical,
+        Some("warning") => Severity::Warning,
+        Some("debug") => Severity::Debug,
+        _ => Severity::Info,
+    }
+}
+
 struct Writer {
     settings: Logging,
     telemetry: Stream,
     events: Stream,
     text: Stream,
     last_error: Option<Instant>,
+    journal_errors: Option<SyncSender<String>>,
 }
 
 impl Writer {
@@ -135,19 +200,20 @@ impl Writer {
             events: Stream::new(root.join("events.jsonl")),
             text: Stream::new(root.join("guardian.log")),
             last_error: None,
+            journal_errors: None,
         }
     }
 
     fn report(&mut self, result: io::Result<()>) {
-        if let Err(error) = result {
-            if self.settings.journal
-                && self
-                    .last_error
-                    .is_none_or(|last| last.elapsed() >= Duration::from_secs(60))
+        if let (Err(error), Some(journal)) = (result, &self.journal_errors) {
+            if self
+                .last_error
+                .is_none_or(|last| last.elapsed() >= Duration::from_secs(60))
             {
-                let _ = writeln!(
-                    io::stderr().lock(),
-                    "NUT Guardian log write failed: {error}"
+                let _ = journal.try_send(
+                    serde_json::json!({"event":"log_write_failed",
+                    "severity":"warning","detail":error.to_string()})
+                    .to_string(),
                 );
                 self.last_error = Some(Instant::now());
             }
@@ -155,22 +221,11 @@ impl Writer {
     }
 
     fn event(&mut self, event: &Value) {
-        let severity = match event["severity"].as_str() {
-            Some("critical") => Severity::Critical,
-            Some("warning") => Severity::Warning,
-            Some("debug") => Severity::Debug,
-            _ => Severity::Info,
-        };
-        if severity < self.settings.severity {
-            return;
-        }
+        let severity = severity(event);
         let now = event["wall_ms"]
             .as_u64()
             .unwrap_or_else(|| crate::runtime::clock().wall_ms);
         let serial = event.to_string();
-        if self.settings.journal {
-            let _ = writeln!(io::stdout().lock(), "{serial}");
-        }
         let flush = severity >= Severity::Warning || self.settings.flush_secs == 0;
         if self.settings.events {
             let result = self.events.write(&self.settings, now, &serial, flush);

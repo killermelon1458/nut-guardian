@@ -143,6 +143,47 @@ impl Client {
             stream.set_nodelay(true)?;
             self.stream = Some(BufReader::new(stream));
         }
+        let stream = self.stream.as_mut().unwrap();
+        if !stream.buffer().is_empty() {
+            // NUT has no request identifier. Discard only a complete, already-buffered
+            // unsolicited list before issuing another request. Reconnect on a partial frame.
+            let buffered = stream.buffer();
+            let complete = buffered.starts_with(b"BEGIN LIST ")
+                && buffered.ends_with(b"\n")
+                && buffered
+                    .split(|byte| *byte == b'\n')
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|line| line.starts_with(b"END LIST "));
+            if !complete {
+                self.stream = None;
+                return Err(invalid("unexpected buffered data between NUT requests"));
+            }
+            let bytes = buffered.len();
+            stream.consume(bytes);
+        }
+        // Also reject bytes already waiting in the kernel receive queue. A peer
+        // sending unsolicited data after a new request cannot be disambiguated
+        // by the NUT protocol and is outside the trusted-peer model.
+        let idle = (|| {
+            let socket = stream.get_ref();
+            socket.set_nonblocking(true)?;
+            let result = socket.peek(&mut [0]);
+            socket.set_nonblocking(false)?;
+            match result {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+                Ok(0) => Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "NUT peer disconnected",
+                )),
+                Ok(_) => Err(invalid("unsolicited NUT data waiting between requests")),
+                Err(error) => Err(error),
+            }
+        })();
+        if let Err(error) = idle {
+            self.stream = None;
+            return Err(error);
+        }
         let result = f(
             &mut Exchange {
                 stream: self.stream.as_mut().unwrap(),

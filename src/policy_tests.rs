@@ -578,3 +578,216 @@ fn verified_mute_is_reconciled_after_device_communication_recovers() {
         .iter()
         .any(|effect| matches!(effect.kind, EffectKind::Beeper(Beeper::Mute))));
 }
+
+#[test]
+fn host_boot_needs_fresh_power_evidence_even_with_previous_commitment() {
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    for previous_committed in [false, true] {
+        for (fresh, immediate) in [
+            (Some("OL"), false),
+            (None, false),
+            (Some("OL OB"), false),
+            (Some("WAIT"), false),
+            (Some("OB"), false),
+            (Some("OB LB"), true),
+        ] {
+            let mut old = Engine::new(&config, state());
+            observe(&mut old, 0, Some("OB"), None);
+            observe(&mut old, 15, Some("OB"), None);
+            if previous_committed {
+                observe(&mut old, 30, Some("OB LB"), None);
+            }
+            let mut saved: State =
+                serde_json::from_slice(&serde_json::to_vec(&old.state).unwrap()).unwrap();
+            saved.restore("another-boot".into(), 1000);
+            assert!(saved.previous_boot.is_some());
+            assert!(
+                saved.outage_ms.is_none()
+                    && saved.preparation.is_none()
+                    && saved.shutdown_execution.is_none()
+            );
+            let mut new = Engine::new(&config, saved);
+            assert_eq!(
+                shutdown(&observe(&mut new, 1, fresh, None)),
+                immediate.then_some(true)
+            );
+            match fresh {
+                Some("OB") => {
+                    assert_eq!(shutdown(&observe(&mut new, 16, fresh, None)), None);
+                    assert_eq!(shutdown(&observe(&mut new, 31, fresh, None)), Some(false));
+                }
+                Some("OB LB") => assert_eq!(shutdown(&observe(&mut new, 35, fresh, None)), None),
+                _ => assert_eq!(shutdown(&observe(&mut new, 70, fresh, None)), None),
+            }
+        }
+    }
+}
+
+#[test]
+fn shutdown_dispatch_failures_retry_with_original_deadline_and_finish_explicitly() {
+    use crate::policy::ShutdownStage;
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    config.shutdown.attempts = 3;
+    config.shutdown.retry_secs = 2;
+    config.actions.insert(
+        "alert".into(),
+        Action::Notify {
+            command: hook_def(false).command,
+            template: String::new(),
+            retries: 0,
+        },
+    );
+    config.shutdown.failure_notify = vec!["alert".into()];
+    let mut engine = Engine::new(&config, state());
+    for (at, outcome) in [
+        (1, Outcome::Failed),
+        (3, Outcome::Uncertain),
+        (5, Outcome::Failed),
+    ] {
+        let mut d = observe(&mut engine, at, Some("OB LB"), None);
+        let effect = d.effects.remove(0);
+        assert!(matches!(effect.kind, EffectKind::Shutdown { .. }));
+        assert_eq!(
+            engine
+                .state
+                .shutdown_execution
+                .as_ref()
+                .unwrap()
+                .deadline_ms,
+            1000
+        );
+        engine.shutdown_dispatched(&effect.id, at * 1000 + 8);
+        engine.receipt(Receipt {
+            id: effect.id,
+            pick: effect.pick,
+            workload: None,
+            alarm: false,
+            recovery: false,
+            outcome,
+            detail: "mock".into(),
+        });
+    }
+    let terminal = observe(&mut engine, 6, Some("OB"), None);
+    assert!(event(&terminal, "shutdown_terminal_failure"));
+    assert_eq!(engine.state.phase, Phase::ShutdownFailed);
+    assert_eq!(
+        engine.state.shutdown_execution.as_ref().unwrap().stage,
+        ShutdownStage::TerminalFailure
+    );
+    assert_eq!(
+        terminal
+            .effects
+            .iter()
+            .filter(|e| matches!(e.kind, EffectKind::Notify))
+            .count(),
+        1
+    );
+    assert!(observe(&mut engine, 100, Some("OB LB"), None)
+        .effects
+        .is_empty());
+}
+
+#[test]
+fn same_boot_crash_after_dispatch_retries_but_accepted_request_stays_accepted() {
+    use crate::policy::ShutdownStage;
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    let mut engine = Engine::new(&config, state());
+    let first = observe(&mut engine, 1, Some("OB LB"), None)
+        .effects
+        .remove(0);
+    engine.shutdown_dispatched(&first.id, 1001);
+    let mut saved = engine.state.clone();
+    saved.restore("synthetic-boot".into(), 2000);
+    let mut engine = Engine::new(&config, saved);
+    let second = observe(&mut engine, 2, Some("OB"), None).effects.remove(0);
+    assert_ne!(first.id, second.id);
+    engine.receipt(Receipt {
+        id: second.id,
+        pick: second.pick,
+        workload: None,
+        alarm: false,
+        recovery: false,
+        outcome: Outcome::Changed,
+        detail: "mock accepted".into(),
+    });
+    assert_eq!(
+        engine.state.shutdown_execution.as_ref().unwrap().stage,
+        ShutdownStage::RequestAccepted
+    );
+    let mut saved = engine.state.clone();
+    saved.restore("synthetic-boot".into(), 3000);
+    assert!(
+        observe(&mut Engine::new(&config, saved), 60, Some("OB LB"), None)
+            .effects
+            .is_empty()
+    );
+}
+
+#[test]
+fn unavailable_power_requires_an_explicit_uncertainty_policy() {
+    let mut config = profile();
+    let mut lost = state();
+    lost.uncertain_start = true;
+    let mut engine = Engine::new(&config, lost.clone());
+    observe(&mut engine, 0, None, None);
+    assert_eq!(shutdown(&observe(&mut engine, 120, None, None)), None);
+    config.shutdown.unknown_power_shutdown_secs = Some(10);
+    let mut engine = Engine::new(&config, lost);
+    observe(&mut engine, 0, None, None);
+    assert_eq!(
+        shutdown(&observe(&mut engine, 9, Some("OL OB"), None)),
+        None
+    );
+    assert_eq!(shutdown(&observe(&mut engine, 10, None, None)), Some(false));
+}
+
+#[test]
+fn advisory_predicates_cannot_reach_external_actions_through_nested_conditions() {
+    let mut config = profile();
+    config.conditions.insert(
+        "suspect".into(),
+        config::Condition::Numeric {
+            metric: "ups.load".into(),
+            op: config::Compare::Gt,
+            value: 5.0,
+        },
+    );
+    config.conditions.insert(
+        "indirect".into(),
+        config::Condition::All {
+            of: vec!["battery".into(), "suspect".into()],
+        },
+    );
+    for effect in [
+        Action::Exec {
+            command: hook_def(false).command,
+        },
+        Action::Notify {
+            command: hook_def(false).command,
+            template: String::new(),
+            retries: 0,
+        },
+        Action::Beeper {
+            request: Beeper::Mute,
+        },
+        Action::Prepare {
+            hooks: vec![],
+            shutdown_after_secs: Some(10),
+        },
+        Action::Shutdown,
+        Action::Emergency,
+    ] {
+        config.actions.insert("candidate".into(), effect);
+        let checked = config.rules.first_mut().unwrap();
+        checked.when = "indirect".into();
+        checked.actions = vec!["candidate".into()];
+        assert!(config.validate().is_err());
+        let checked = config.rules.first_mut().unwrap();
+        checked.when = "online".into();
+        checked.recover_when = Some("indirect".into());
+        assert!(config.validate().is_err());
+    }
+}

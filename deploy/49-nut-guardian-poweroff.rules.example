@@ -1,0 +1,9 @@
+// Separately authorized root-managed policy. This installer never installs it.
+polkit.addRule(function(action, subject) {
+    if (subject.user === "nut-guardian" &&
+        action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "nut-guardian-host-poweroff.service" &&
+        action.lookup("verb") === "start") {
+        return polkit.Result.YES;
+    }
+});

@@ -40,48 +40,66 @@ System priority grants best-effort preparations the configured preparation
 window. Hook priority permits outstanding designated critical hooks to extend
 the window up to the configured absolute maximum measured from preparation
 start. Hooks can finish early. A new emergency bypasses both windows. Known
-deadlines limit acquisition work in the loop. Linux scheduling and storage
-latency still apply. A canceled preparation terminates remaining hook
+deadlines limit acquisition work in the loop. Linux scheduling still applies. Durable storage runs independently. A canceled preparation terminates remaining hook
 process groups. An already completed side effect retains its state.
+
+## Boot and request state
+
+| Fresh observations after a host boot | Behavior |
+| --- | --- |
+| Valid online | Confirm online over two samples for cancellation or recovery. Never reissue a previous boot's commitment. |
+| Battery | Start a new outage with the first valid sample. Apply normal thresholds from that time. |
+| Battery with low-battery flag | Qualify the emergency rule immediately. |
+| Unavailable, stale, malformed or contradictory | Report degraded communication with unknown power. The default waits for trustworthy evidence. An explicit bounded unknown-power timeout can instead commit. |
+| Unexpected reboot during an outage, including a previous commitment | Preserve previous boot facts for diagnostics and apply the same fresh-observation rules. |
+
+Within a boot, a process restart preserves the outage, preparation deadline
+and committed incident. A historical commitment, rule activation, or boot
+clock value cannot authorize a new boot's request. The only policy for
+acting without any established power state is the opt-in
+`shutdown.unknown_power_shutdown_secs`, bounded to 5–3,600 seconds.
+
+A decision commits one boot-scoped incident and records the protective
+deadline. The dispatcher marks an attempt and records both queue submission
+and broker-worker start on the monotonic boot clock. A request can be
+accepted, rejected, or uncertain. Rejection and uncertainty schedule retry
+after `retry_secs` (default 3 s), within `attempts` (default 5) including
+the initial attempt. `request_timeout_ms` defaults to 3,000 ms. A process
+restart converts an in-flight attempt into an uncertain result. An accepted
+request is sticky for the boot. Retries skip acquisition when already due
+and do not repeat hook preparation or change the original deadline.
+Failed or uncertain requests remain visible through `last_result`.
+Exhaustion sets `shutdown_failed`, emits a critical event, and dispatches
+configured `failure_notify` actions using the same bounded alert path.
+Recovery remains inhibited after commitment, including terminal failure.
+
+Dispatch precedes filesystem writes. A process can die after enqueue but
+before the runtime checkpoint or after broker acceptance but before the
+result is recorded. The root broker is designed to coalesce duplicate
+starts in the same boot, and an unobserved acceptance can be retried.
+The daemon cannot distinguish a kernel hang from a completed poweroff
+after it stops executing. Dry-run incidents record `simulated` and reset
+only after confirmed restoration.
 
 ## Modes and native NUT
 
-- `dry_run` records simulated commitment and effects. The repository installer
-  and installed initial units enforce dry run and keep beeper management unmanaged.
-- `host_shutdown` with `shutdown.arm = true` uses the fixed host helper through
-  noninteractive sudo. The helper requests a normal systemd poweroff. The fixed
-  helper must be installed in a root-owned location and separately authorized.
-- `nut_managed` with `shutdown.arm = true` uses a separately provisioned fixed
-  helper to request NUT FSD at commitment. Treat this integration as deferred
-  until a dedicated test confirms shutdown ordering, UPS behavior and startup.
+- `dry_run` records simulated host and beeper effects. Obtuse uses this mode
+  with external notifications, production hooks and beeper control off.
+- `host_shutdown` can submit a real request only when explicitly armed,
+  using a dedicated account and the separately installed fixed systemd
+  broker. See [Security](SECURITY.md). The repository never grants that
+  authorization as part of a dry-run install.
+- `nut_managed` represents future native coordination. Armed mode is
+  rejected until a distinct UPS-output broker and full shutdown sequence
+  have been qualified.
 
-Ubuntu package NUT 2.8.1 supplies `upsmon` and `upssched`. A primary `upsmon`
-can publish FSD, coordinate its clients, set `POWERDOWNFLAG` and invoke its
-configured shutdown command. FSD starts the native shutdown flow and has no
-place in the cancellable phase. `upssched` is an optional timer helper called
-from `upsmon` notifications. Using it as a second timer controller would create
-competing policy. Obtuse's installed `nutshutdown` systemd shutdown hook invokes
-`upsmon -K` to check the flag, then `upsdrvctl shutdown` late in system shutdown
-when the flag is valid. NUT versions, driver configuration, operating mode and
-UPS capability affect actual behavior. The installed system has the native
-monitor masked, so Guardian leaves FSD and POWERDOWNFLAG untouched.
-[NUT v2.8.1 upsmon source](https://github.com/networkupstools/nut/blob/v2.8.1/clients/upsmon.c) ·
-[NUT upssched](https://networkupstools.org/docs/man/upssched.html) ·
-[NUT UPSMON manual](https://networkupstools.org/docs/man/upsmon.html)
-
-Host shutdown stops Linux. UPS output shutdown removes power from the outlets
-and depends on hardware support. Utility restoration energizes the UPS input.
-UPS output restart behavior and the computer's BIOS AC recovery setting
-independently determine whether a host powers on. The driver advertises
-power-affecting commands, with `driver.flag.allow_killpower=0` during inspection.
-No output interruption, power-return behavior or BIOS setting was qualified.
-
-Before a separately authorized live test, review the policy and outage budget.
-Use a fresh state directory for the live unit. Ensure the root-controlled
-helper is fixed, owned by root, immutable to the service account and authorized
-with an exact argumentless sudoers entry (sudoers argument specifier `""`).
-Confirm the noninteractive privilege path in an isolated test harness. The
-initial system units set `NoNewPrivileges=yes`. Any live privilege mechanism
-needs a separately reviewed unit. For native NUT qualification, use dummy NUT
-hardware and a stand-in shutdown command first, then plan hardware
-qualification with the owner. The sample helpers are source artifacts.
+NUT 2.8.1 primary `upsmon` may publish FSD, coordinate clients, set
+`POWERDOWNFLAG`, and run its shutdown command. The installed late shutdown
+hook checks that flag with `upsmon -K` before commanding UPSes off.
+`upssched` can run timers within that native flow. Guardian records an
+external FSD as a critical event and leaves native control with its owner.
+FSD has no place in cancellable Guardian preparation. On Obtuse, the
+original native monitor stays masked. Host poweroff, UPS output shutdown,
+utility restoration and BIOS AC recovery are distinct events that need
+their own qualification.
+[NUT 2.8.1 upsmon](https://github.com/networkupstools/nut/blob/v2.8.1/clients/upsmon.c) · [NUT upssched](https://networkupstools.org/docs/man/upssched.html)

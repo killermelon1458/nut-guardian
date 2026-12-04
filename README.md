@@ -5,7 +5,7 @@ protection, recovery and audible-alarm policies. The Rust executable includes
 the daemon, replay simulator and administrative CLI. It uses one persistent NUT
 TCP connection for monitoring and has no listening socket.
 
-The bundled installers accept unarmed dry-run profiles. In dry run, shutdown,
+Dry-run is the default installer mode. Host shutdown requires a separately authorized, system-managed broker and installation profile. In dry run, shutdown,
 hooks, generic commands and beeper effects generate simulated action records.
 Configured notification adapters can deliver alerts independently. The supplied
 Obtuse profile enables journal and file alerts with delivery adapters disabled.
@@ -34,6 +34,7 @@ repository-owned unit and release executable. Use one installation scope.
 - [Configuration reference](docs/CONFIGURATION.md)
 - [Architecture and platform builds](docs/ARCHITECTURE.md)
 - [Shutdown and initial Obtuse policy](docs/SHUTDOWN.md)
+- [Security and privilege separation](docs/SECURITY.md)
 - [Hook outcomes and recovery behavior](docs/RECOVERY.md)
 - [Audible alarm qualification](docs/BEEPER.md)
 - [Obtuse UPS load investigation](docs/LOAD-INVESTIGATION.md)

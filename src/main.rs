@@ -4,6 +4,7 @@ mod logging;
 mod nut;
 mod policy;
 mod runtime;
+mod store;
 
 use serde_json::{json, Value};
 use std::env;
@@ -13,8 +14,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 const HELP: &str = "nut-guardian [--config FILE] [--state DIR] [--runtime DIR] [--logs DIR] COMMAND
-Commands: validate [--initial], run, status [--json], telemetry, capabilities,
-          reset-lockout WORKLOAD, reset-latch RULE, notify-test ACTION,
+Commands: validate [--initial|--host-deployment], run, run-service SCOPE, status [--json], telemetry, capabilities,
+          reset-lockout WORKLOAD, reset-latch RULE, reconcile-ownership WORKLOAD,
+          acknowledge-state-loss, notify-test ACTION,
           simulate FILE|-, replay FILE|-, version, help";
 
 fn main() -> std::process::ExitCode {
@@ -30,6 +32,7 @@ fn main() -> std::process::ExitCode {
 fn cli() -> Result<(), String> {
     let mut args = env::args().skip(1).peekable();
     let mut config = PathBuf::from("/etc/nut-guardian/guardian.toml");
+    let mut fallback = PathBuf::from("/usr/local/libexec/nut-guardian/observation.toml");
     let mut paths = runtime::Paths {
         state: "/var/lib/nut-guardian".into(),
         runtime: "/run/nut-guardian".into(),
@@ -38,6 +41,7 @@ fn cli() -> Result<(), String> {
     while let Some(name) = args.peek() {
         let dest = match name.as_str() {
             "--config" => &mut config,
+            "--fallback-config" => &mut fallback,
             "--state" => &mut paths.state,
             "--runtime" => &mut paths.runtime,
             "--logs" => &mut paths.logs,
@@ -132,13 +136,21 @@ fn cli() -> Result<(), String> {
         }
         return Ok(());
     }
+    if command == "run-service" {
+        let scope = operand
+            .as_deref()
+            .ok_or("expected user or system service scope")?;
+        let (profile, problem) = runtime::service_config(&config, &fallback, scope)?;
+        return runtime::run_with_warning(Arc::new(profile), &paths, problem);
+    }
     let config = config::load(&config)?;
     match command.as_str() {
         "validate" => {
             match operand.as_deref() {
                 Some("--initial") => runtime::dry_only(&config)?,
+                Some("--host-deployment") => execute::validate_host_deployment(&config)?,
                 None => {}
-                _ => return Err("expected --initial".into()),
+                _ => return Err("expected --initial or --host-deployment".into()),
             }
             println!("Configuration valid ({:?})", config.mode);
         }
@@ -168,15 +180,19 @@ fn cli() -> Result<(), String> {
         "notify-test" => {
             execute::test_notification(&config, operand.ok_or("expected notification action")?)?
         }
-        "reset-lockout" | "reset-latch" => runtime::reset(
+        "reset-lockout" | "reset-latch" | "reconcile-ownership" => runtime::reset(
             &paths,
-            if command == "reset-lockout" {
-                "workload"
-            } else {
-                "rule"
+            match command.as_str() {
+                "reset-lockout" => "workload",
+                "reconcile-ownership" => "ownership",
+                _ => "rule",
             },
             &operand.ok_or("expected identifier")?,
         )?,
+        "acknowledge-state-loss" => {
+            require_none()?;
+            runtime::reset(&paths, "state_uncertainty", "confirmed")?;
+        }
         "replay" | "simulate" => {
             let file = operand.ok_or("expected JSONL path or -")?;
             if file == "-" {

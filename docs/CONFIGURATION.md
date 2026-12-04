@@ -7,8 +7,8 @@ policy. Store credentials separately.
 
 | Scope | Fields |
 | --- | --- |
-| Top level | `server` numeric socket address including port, `ups`, `host`, `poll_ms`, `timeout_ms`, `retries` (0–2), `mode` |
-| `shutdown` | `arm`, `hook_priority`, `preparation_secs`, `max_deferral_secs` (≤120 s) |
+| Top level | `server` numeric socket address including port, `ups`, `host`, `poll_ms`, `timeout_ms`, `retries` (0–2), `mode`, `hook_workers` (1–8, default 2), `exec_min_interval_ms` (100–60,000, default 250) |
+| `shutdown` | `arm`, `hook_priority`, `preparation_secs`, `max_deferral_secs` (≤120 s), `attempts` (1–10), `retry_secs` (1–60), `request_timeout_ms` (100–5,000), optional `unknown_power_shutdown_secs` (5–3,600), `failure_notify` |
 | `trust` | Per NUT metric `trusted`, `advisory` or `ignored`. Unlisted metrics are advisory |
 | `alarm` | `enabled`, `credentials`, `allow_disable`, `attempts`, `backoff_secs`, `reconcile_secs`, `notify` |
 | `recovery` | `stability_secs`, `interval_secs`, `attempts`, `window_secs`, `observe_secs`, `reset_secs`, `lockout`, `release_secs`, `notify` |
@@ -30,8 +30,13 @@ Named conditions in `[conditions]`:
 Comparisons with missing, malformed or stale numeric readings return unknown.
 Known decisive branches can resolve a composite condition. Otherwise unknown
 propagates. Unknown resets consecutive samples and continuous rule gates and
-cannot trigger recovery. Only explicitly trusted numeric conditions may drive
-protective or beeper actions. Fresh NUT replies with missing or contradictory
+cannot trigger recovery. Only explicitly trusted numeric conditions may drive protective, beeper,
+generic executable or external notification adapter actions. This applies
+through nested Boolean expressions and independent recovery conditions.
+Advisory values may drive internal log rules and appear in notification
+payloads. External reminders have at least 30 seconds of cooldown and at
+most 10 runs. A generic command also has a per-action deduplication floor
+of one second and a single bounded, rate-limited dispatch queue. Fresh NUT replies with missing or contradictory
 power status are classified as degraded. The collector timestamps transport
 snapshots. NUT does not expose a per-variable USB sampling timestamp.
 
@@ -41,7 +46,9 @@ A `[[rules]]` entry uses `id`, `when`, an optional `recover_when`,
 and `recovery_actions`. Activation and recovery have separate gates. A
 separate recovery threshold implements hysteresis. The default recovery
 condition is the logical inverse of activation, with unknown preserved.
-Latched rules require manual release before normal recovery qualification.
+Cancellation always requires at least two fresh online samples. An earlier
+one-sample rule remains eligible as confirmation completes. Untimed
+preparation expires at the maximum deferral window. Latched rules require manual release before normal recovery qualification.
 Notifications can repeat per active rule with cooldown and a finite run
 count. Rules containing protective actions execute once per activation.
 
@@ -71,3 +78,12 @@ changes also count. Internal retention limits each archive stream by
 age, count or bytes at rotation.
 Active files remain outside the archive budget. Disable telemetry entirely
 using `telemetry = false`. Routine telemetry is buffered and uses no fsync.
+
+`shutdown.failure_notify` takes configured notification action IDs. A missing
+unknown-power timeout selects availability when no fresh or retained
+confirmed power evidence exists. An explicit timeout selects protection
+after that many seconds of prolonged unknown power.
+
+`logging.retention = "external"` delegates archival deletion.
+`logging.retention = "none"` leaves archive deletion manual. Both settings
+leave Guardian's rotation policy independently configurable.
