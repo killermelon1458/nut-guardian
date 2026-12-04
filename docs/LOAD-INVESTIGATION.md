@@ -76,8 +76,10 @@ counter wrap when calculating watts. The captured readings support leaving
 both UPS load and runtime advisory.
 
 A controlled trial requires separate owner approval and prior electrical
-review of the known grounding fault and unexplained audible alarm. Use a
-rated true-RMS AC power meter on the protected output with overlapping
+review of the known grounding fault and unexplained audible alarm. Have a
+qualified electrician inspect and resolve the wiring fault before load
+plateaus or outage testing. [APC site wiring fault guidance](https://www.se.com/in/en/faqs/FA158817/)
+Use a rated true-RMS AC power meter on the protected output with overlapping
 W, VA and power-factor readings. Start with utility present and a stable,
 low load. Record a clean baseline, use only authorized safe load plateaus
 well below both UPS continuous ratings, hold each plateau multiple 30 s driver
