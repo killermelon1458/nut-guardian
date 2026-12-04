@@ -822,6 +822,8 @@ fn shutdown_notice(rule: &str) -> bool {
         || rule.starts_with("shutdown_terminal_failure:")
         || rule.starts_with("shutdown_progress_unconfirmed:")
         || rule == "lifecycle:startup_after_commitment"
+        || rule == "host_shutdown_unavailable"
+        || rule.starts_with("lifecycle:low_battery:")
 }
 fn notification_record(event: &str, id: &str, pick: &crate::policy::Pick, detail: &str) -> Value {
     json!({"event":event,"action_id":id,"incident":pick.incident,"rule":pick.rule,

@@ -160,6 +160,8 @@ pub struct State {
     #[serde(default)]
     shutdown_alert_runs: Vec<u64>,
     #[serde(default)]
+    reserved_alert_runs: BTreeMap<String, Vec<u64>>,
+    #[serde(default)]
     authorization_alert_runs: Vec<u64>,
     #[serde(default)]
     low_battery_alert_runs: Vec<u64>,
@@ -283,6 +285,7 @@ impl State {
             critical_runs: vec![],
             protection_alert_runs: vec![],
             shutdown_alert_runs: vec![],
+            reserved_alert_runs: BTreeMap::new(),
             authorization_alert_runs: vec![],
             low_battery_alert_runs: vec![],
             notifications: BTreeMap::new(),
@@ -313,7 +316,12 @@ impl State {
                 routine_attempts: self.ordinary_runs.len(),
                 critical_attempts: self.critical_runs.len()
                     + self.protection_alert_runs.len()
-                    + self.shutdown_alert_runs.len(),
+                    + self.shutdown_alert_runs.len()
+                    + self
+                        .reserved_alert_runs
+                        .values()
+                        .map(Vec::len)
+                        .sum::<usize>(),
                 pending: self.notifications.len(),
             });
             self.boot_id = boot_id;
@@ -331,6 +339,7 @@ impl State {
             self.critical_runs.clear();
             self.protection_alert_runs.clear();
             self.shutdown_alert_runs.clear();
+            self.reserved_alert_runs.clear();
             self.authorization_alert_runs.clear();
             self.low_battery_alert_runs.clear();
             self.notifications.clear();
@@ -960,8 +969,10 @@ impl<'a> Engine<'a> {
                                     .any(|id| matches!(self.config.actions[id], Action::Emergency))
                         });
                     if low_battery {
+                        let mut notice = pick;
+                        notice.rule = format!("lifecycle:low_battery:{}", notice.rule);
                         self.emit_with_budget(
-                            pick,
+                            notice,
                             EffectKind::Notify,
                             now,
                             &mut decision,
@@ -1235,7 +1246,7 @@ impl<'a> Engine<'a> {
                 EffectKind::Notify,
                 now,
                 decision,
-                if critical { Some("shutdown") } else { None },
+                if critical { Some(event) } else { None },
             );
         }
     }
@@ -1333,7 +1344,13 @@ impl<'a> Engine<'a> {
                 );
                 notice.action = action.clone();
                 notice.severity = Severity::Critical;
-                self.emit_with_budget(notice, EffectKind::Notify, now, decision, Some("shutdown"));
+                self.emit_with_budget(
+                    notice,
+                    EffectKind::Notify,
+                    now,
+                    decision,
+                    Some("unconfirmed"),
+                );
             }
             return;
         }
@@ -1544,13 +1561,16 @@ impl<'a> Engine<'a> {
                 !stamps.is_empty()
             });
             let stamps = self.state.action_runs.entry(key).or_default();
-            let total = match reserved {
-                Some("shutdown") => &mut self.state.shutdown_alert_runs,
-                Some("authorization") => &mut self.state.authorization_alert_runs,
-                Some("low_battery") => &mut self.state.low_battery_alert_runs,
-                Some("capability") => &mut self.state.protection_alert_runs,
-                _ if critical => &mut self.state.critical_runs,
-                _ => &mut self.state.ordinary_runs,
+            let total = if let Some(class) = reserved {
+                let channel = self.config.notification_channel(&pick.action).name();
+                self.state
+                    .reserved_alert_runs
+                    .entry(format!("{class}:{channel}"))
+                    .or_default()
+            } else if critical {
+                &mut self.state.critical_runs
+            } else {
+                &mut self.state.ordinary_runs
             };
             let cutoff = budget.window_secs * 1000;
             stamps.retain(|stamp| now.saturating_sub(*stamp) < cutoff);

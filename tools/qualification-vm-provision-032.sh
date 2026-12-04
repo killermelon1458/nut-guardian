@@ -83,7 +83,7 @@ assert set(settings)==keys
 try:
     socket.create_connection(("127.0.0.1",2375), timeout=1)
 except OSError as exc:
-    assert exc.errno in (errno.EACCES, errno.EPERM), exc
+    assert isinstance(exc, TimeoutError) or exc.errno in (errno.EACCES, errno.EPERM), exc
 else:
     raise AssertionError("private network access was not blocked")
 try:

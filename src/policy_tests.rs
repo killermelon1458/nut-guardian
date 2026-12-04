@@ -1050,3 +1050,66 @@ fn hourly_emergency_rejections_remain_bounded_with_separate_notice_cadence() {
     assert!(sent.len() <= 475 && sent.windows(2).all(|w| w[1] - w[0] >= 2));
     assert!(pages.len() <= 12 && pages.windows(2).all(|w| w[1] - w[0] >= 300));
 }
+
+#[test]
+fn per_provider_safety_capacity_keeps_commitment_and_terminal_notices_distinct() {
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    config.shutdown.emergency_attempts = 1;
+    config.action_budget.global_max_runs = 1;
+    for channel in ["pushover", "email"] {
+        let mut command = hook_def(false).command;
+        command.argv = vec!["/fixture/notify.py".into(), channel.into()];
+        config.actions.insert(
+            channel.into(),
+            Action::Notify {
+                command,
+                template: String::new(),
+                retries: 0,
+            },
+        );
+        config.shutdown.failure_notify.push(channel.into());
+        config
+            .lifecycle_notifications
+            .commitment
+            .push(channel.into());
+    }
+    let mut eng = Engine::new(&config, state());
+    let (notice_count, names) = |d: &Decision| -> (usize, Vec<String>) {
+        let names: Vec<_> = d
+            .effects
+            .iter()
+            .filter(|e| matches!(e.kind, EffectKind::Notify))
+            .map(|effect| effect.pick.action.clone())
+            .collect();
+        (names.len(), names)
+    };
+    let mut notices = observe(&mut eng, 1, Some("OL"), None);
+    eng.operational_alert("pushover_unavailable", 1000, &mut notices);
+    eng.operational_alert("email_unavailable", 2000, &mut notices);
+    assert_eq!(notice_count(&notices).0, 2);
+    let mut decision = observe(&mut eng, 3, Some("OB LB"), None);
+    let first = decision
+        .effects
+        .iter()
+        .find(|effect| matches!(effect.kind, EffectKind::Shutdown { .. }))
+        .unwrap();
+    eng.receipt(Receipt {
+        id: first.id.clone(),
+        pick: first.pick.clone(),
+        workload: None,
+        recovery: false,
+        outcome: Outcome::Failed,
+        alarm: false,
+        detail: "mock".into(),
+    });
+    eng.lifecycle_alert(
+        "shutdown_committed",
+        Some("low_battery"),
+        3000,
+        &mut decision,
+    );
+    assert_eq!(notice_count(&decision).0, 2);
+    let terminal = observe(&mut eng, 4, Some("OB LB"), None);
+    assert_eq!(notice_count(&terminal).1, ["pushover", "email"]);
+}
