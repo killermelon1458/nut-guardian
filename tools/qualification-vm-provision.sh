@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Run as the fixture operator inside the disposable guest only.
+set -euo pipefail
+umask 077
+name=nut-guardian-qualification-031
+test "$(hostname)" = "$name"
+grep -Fxq "$name" /etc/guardian-vm-marker
+[[ $EUID -ne 0 && $(id -un) == obtuse ]]
+cd -- "$(dirname -- "$0")/.."
+sudo -n true
+systemctl --version | head -1
+pkcheck --version || true
+test -x target/release/nut-guardian
+getent passwd nut-guardian || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin nut-guardian
+mkdir -p "$HOME/.config/agent-notify" "$HOME/.config/obtuse"
+test ! -e "$HOME/.config/agent-notify/config.json"
+test ! -e "$HOME/.config/obtuse/env"
+printf '%s\n' '{"pushover":{"token":"fictional","user":"fictional"}}' > "$HOME/.config/agent-notify/config.json"
+printf '%s\n' 'export NOTIFY_GUARDIAN_EMAIL_ADDRESS="fixture@example.invalid"' > "$HOME/.config/obtuse/env"
+sudo install -d -m 0755 /usr/local/libexec/nut-guardian /usr/local/lib/python3.12/dist-packages
+sudo install -m 0755 target/release/nut-guardian tools/notify.py tools/notify_socket.py /usr/local/libexec/nut-guardian/
+printf '%s\n' 'class EmailSender: pass' | sudo tee /usr/local/lib/python3.12/dist-packages/python_email_notify.py >/dev/null
+sudo tee /usr/local/libexec/nut-guardian/vm-fake-nut.py >/dev/null <<'PY'
+from pathlib import Path
+from socketserver import StreamRequestHandler, ThreadingTCPServer
+
+class Handler(StreamRequestHandler):
+    def handle(self):
+        for line in self.rfile:
+            if line != b"LIST VAR apc550\n":
+                raise RuntimeError("read-only VM fixture received a NUT control request")
+            try:
+                status = Path("/run/nut-guardian-vm-power").read_text().strip()
+            except FileNotFoundError:
+                status = "OL"
+            assert status in ("OL", "OL OVER", "OL RB", "OB", "OB LB")
+            self.wfile.write(f'BEGIN LIST VAR apc550\nVAR apc550 ups.status "{status}"\nVAR apc550 battery.charge "90"\nEND LIST VAR apc550\n'.encode())
+
+ThreadingTCPServer.allow_reuse_address = True
+with ThreadingTCPServer(("127.0.0.1", 3493), Handler) as instance:
+    instance.serve_forever()
+PY
+sudo chmod 0644 /usr/local/libexec/nut-guardian/vm-fake-nut.py
+sudo tee /etc/systemd/system/nut-guardian-vm-fake-nut.service >/dev/null <<'UNIT'
+[Service]
+User=obtuse
+ExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/vm-fake-nut.py
+NoNewPrivileges=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo tee /usr/local/libexec/nut-guardian/vm-mock-provider.py >/dev/null <<'PY'
+import json
+from pathlib import Path
+import sys
+import time
+channel, loader, credential_file = sys.argv[1:4]
+assert channel in ("email", "pushover") and Path(credential_file).is_file()
+assert loader == ("--shell-env" if channel == "email" else "--credentials")
+try:
+    Path("/run/nut-guardian-broker/poweroff.sock").stat()
+except (FileNotFoundError, PermissionError):
+    pass
+else:
+    raise AssertionError("poweroff broker visible")
+message = json.load(sys.stdin)
+assert message["version"] == 1 and message["host"] == "obtuse" and message["message"]
+if Path(f"/run/nut-guardian-vm-{channel}-stall").exists():
+    time.sleep(30)
+if Path(f"/run/nut-guardian-vm-{channel}-fail").exists():
+    sys.exit(1)
+PY
+sudo chmod 0644 /usr/local/libexec/nut-guardian/vm-mock-provider.py
+sudo install -m 0644 deploy/notifier/*.socket deploy/notifier/*@.service /etc/systemd/system/
+for channel in email pushover; do
+    dir="/etc/systemd/system/nut-guardian-notify-$channel@.service.d"
+    sudo install -d "$dir"
+    printf '[Service]\nExecStart=\nExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/notify_socket.py %s /run/nut-guardian-credentials/%s --adapter /usr/local/libexec/nut-guardian/vm-mock-provider.py\n' "$channel" "$channel" |
+        sudo tee "$dir/mock.conf" >/dev/null
+done
+sudo install -m0644 deploy/broker/nut-guardian-broker-trial* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now nut-guardian-vm-fake-nut.service nut-guardian-notify-email.socket nut-guardian-notify-pushover.socket
+sudo systemctl start nut-guardian-broker-trial.socket nut-guardian-broker-trial-client.service
+sudo systemctl show nut-guardian-broker-trial-client.service -p User -p NoNewPrivileges -p Result
+sudo journalctl -b -u nut-guardian-broker-trial-client.service --no-pager | grep -F 'Harmless broker authenticated the main process and acknowledged both requests.'
+if sudo -u nut-guardian /usr/local/libexec/nut-guardian/nut-guardian broker-trial; then
+    echo "Unsafe: broker accepted a process outside the named service" >&2
+    exit 1
+fi
+sudo systemctl stop nut-guardian-broker-trial.socket
+sudo rm /etc/systemd/system/nut-guardian-broker-trial.socket /etc/systemd/system/nut-guardian-broker-trial@.service /etc/systemd/system/nut-guardian-broker-trial-client.service
+sudo install -m0644 deploy/broker/nut-guardian-broker.socket deploy/broker/nut-guardian-broker@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now nut-guardian-broker.socket
+scratch=$(mktemp -d)
+tools/obtuse-notification-profile.py config/obtuse.toml --enable pushover --enable email > "$scratch/observation.toml"
+sed -E 's/^arm = false$/arm = true/; s/^host_shutdown = "simulated"$/host_shutdown = "live"/; s/, "pushover_simulated_shutdown", "email_simulated_shutdown"//g' "$scratch/observation.toml" > "$scratch/armed.toml"
+./deploy/install.sh --system --mode host_shutdown --profile "$scratch/armed.toml"
+sudo -u nut-guardian /usr/local/libexec/nut-guardian/nut-guardian --runtime /run/nut-guardian status --json |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d["capabilities"][k]["effective"] for k in ("host_shutdown","pushover","email")})'
+sudo systemctl show nut-guardian.service -p User -p NoNewPrivileges -p ProtectHome -p MainPID

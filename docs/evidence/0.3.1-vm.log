@@ -1,0 +1,65 @@
+=== Actual system installer ===
+Configuration valid (DryRun)
+Configuration valid (DryRun)
+Configuration valid (DryRun)
+Created symlink /etc/systemd/system/multi-user.target.wants/nut-guardian.service → /etc/systemd/system/nut-guardian.service.
+Installed and verified NUT Guardian (host_shutdown, system systemd). Backup: /var/backups/nut-guardian/backup.nuJTtYxg
+MainPID=2325
+User=nut-guardian
+ProtectHome=yes
+NoNewPrivileges=yes
+=== Authorization loss and restoration ===
+Dec 04 18:02:56 nut-guardian-qualification-031 nut-guardian[1536]: Harmless broker authenticated the main process and acknowledged both requests.
+{'host_shutdown_requested': 'live', 'host_shutdown_unavailable': False, 'outstanding_failure': False, 'state_uncertain': False}
+{'host_shutdown_requested': 'live', 'host_shutdown_unavailable': True, 'outstanding_failure': False, 'state_uncertain': False}
+Both mock providers acknowledged the actual service outage alert: ['email_protection_failure', 'pushover_protection_failure']
+{'host_shutdown_requested': 'live', 'host_shutdown_unavailable': False, 'outstanding_failure': False, 'state_uncertain': False}
+Terminal failure and unavailable broker observed concurrently
+Guest broker restored after the daemon observed the outage.
+=== Independent provider workers under the system unit ===
+overload (('email', 'changed', 334046), ('pushover', 'failed', 344047))
+replace_battery (('email', 'failed', 358048), ('pushover', 'changed', 348047))
+=== Guest low battery, restored authorization, poweroff, and subsequent boots ===
+e792861d-52b5-4e5d-b833-1f40bc753ddf
+Five rejected requests, commitment retained, both separately acknowledged terminal failure alerts.
+Guest broker restored. Awaiting Guardian-initiated guest shutdown.
+QEMU guest process exited after Guardian restored authorization.
+[  455.679919] reboot: Power down
+Boot IDs around actual broker poweroff: e792861d-52b5-4e5d-b833-1f40bc753ddf -> b45bf5d8-356d-4099-9450-0bac501bce84
+New boot online; prior commitment diagnostic only: e792861d-52b5-4e5d-b833-1f40bc753ddf
+User=nut-guardian
+ActiveState=active
+UnitFileState=enabled
+ActiveEnterTimestampMonotonic=7223393
+Dec 04 18:07:23 nut-guardian-qualification-031 systemd[1]: nut-guardian-broker@3-2325-999.service: Deactivated successfully.
+Dec 04 18:08:24 nut-guardian-qualification-031 systemd[1]: Starting nut-guardian-broker@4-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999)...
+Dec 04 18:08:24 nut-guardian-qualification-031 systemd[1]: Started nut-guardian-broker@4-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999).
+Dec 04 18:08:24 nut-guardian-qualification-031 systemd[1]: nut-guardian-broker@4-2325-999.service: Deactivated successfully.
+Dec 04 18:09:27 nut-guardian-qualification-031 systemd[1]: Starting nut-guardian-broker@5-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999)...
+Dec 04 18:09:27 nut-guardian-qualification-031 systemd[1]: Started nut-guardian-broker@5-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999).
+Dec 04 18:09:27 nut-guardian-qualification-031 systemd[1]: nut-guardian-broker@5-2325-999.service: Deactivated successfully.
+Dec 04 18:09:29 nut-guardian-qualification-031 systemd[1]: Starting nut-guardian-broker@6-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999)...
+Dec 04 18:09:29 nut-guardian-qualification-031 systemd[1]: Started nut-guardian-broker@6-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999).
+Dec 04 18:09:30 nut-guardian-qualification-031 systemd[1]: Stopping nut-guardian-broker@6-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999)...
+Dec 04 18:09:30 nut-guardian-qualification-031 systemd[1]: nut-guardian-broker@6-2325-999.service: Deactivated successfully.
+Dec 04 18:09:30 nut-guardian-qualification-031 systemd[1]: Stopped nut-guardian-broker@6-2325-999.service - NUT Guardian narrowly authorized host request (PID 2325/UID 999).
+Dec 04 18:08:16 nut-guardian-qualification-031 nut-guardian[2325]: {"action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-381050-25","boot_ms":381050,"event":"shutdown_request_started","request_start_boot_ms":381050,"request_start_wall_ms":1796407696948,"severity":"critical","wall_ms":1796407696948}
+Dec 04 18:08:19 nut-guardian-qualification-031 nut-guardian[2325]: {"action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-384050-26","boot_ms":384051,"event":"shutdown_request_started","request_start_boot_ms":384051,"request_start_wall_ms":1796407699949,"severity":"critical","wall_ms":1796407699949}
+Dec 04 18:08:19 nut-guardian-qualification-031 nut-guardian[2325]: {"action":"emergency","boot_ms":384051,"detail":{"attempts":5,"last_result":"request_rejected"},"event":"shutdown_terminal_failure","incident":"e792861d-52b5-4e5d-b833-1f40bc753ddf-370048-16","rule":"low_battery","severity":"critical","wall_ms":1796407699949}
+Dec 04 18:08:19 nut-guardian-qualification-031 nut-guardian[2325]: {"action":"pushover_protection_failure","action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-384051-27","boot_ms":384051,"detail":"handed to provider worker","event":"notification_dispatched","incident":"e792861d-52b5-4e5d-b833-1f40bc753ddf-370048-16","rule":"shutdown_terminal_failure:low_battery:series-1","severity":"critical","wall_ms":1796407699949}
+Dec 04 18:08:19 nut-guardian-qualification-031 nut-guardian[2325]: {"action":"email_protection_failure","action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-384051-28","boot_ms":384051,"detail":"handed to provider worker","event":"notification_dispatched","incident":"e792861d-52b5-4e5d-b833-1f40bc753ddf-370048-16","rule":"shutdown_terminal_failure:low_battery:series-1","severity":"critical","wall_ms":1796407699949}
+Dec 04 18:08:21 nut-guardian-qualification-031 nut-guardian[2325]: {"action":"email_protection_failure","action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-384051-28","boot_ms":386051,"detail":"notification adapter acknowledged submission; downstream delivery unverified","event":"action_result","incident":"e792861d-52b5-4e5d-b833-1f40bc753ddf-370048-16","outcome":"changed","rule":"shutdown_terminal_failure:low_battery:series-1","severity":"critical","wall_ms":1796407701949}
+Dec 04 18:08:21 nut-guardian-qualification-031 nut-guardian[2325]: {"action":"pushover_protection_failure","action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-384051-27","boot_ms":386051,"detail":"notification adapter acknowledged submission; downstream delivery unverified","event":"action_result","incident":"e792861d-52b5-4e5d-b833-1f40bc753ddf-370048-16","outcome":"changed","rule":"shutdown_terminal_failure:low_battery:series-1","severity":"critical","wall_ms":1796407701949}
+Dec 04 18:09:29 nut-guardian-qualification-031 nut-guardian[2325]: {"action":"emergency","boot_ms":454055,"detail":{"reason":"broker authorization restored","series":2},"event":"shutdown_escalation","incident":"e792861d-52b5-4e5d-b833-1f40bc753ddf-370048-16","rule":"low_battery","severity":"critical","wall_ms":1796407769954}
+Dec 04 18:09:29 nut-guardian-qualification-031 nut-guardian[2325]: {"action_id":"e792861d-52b5-4e5d-b833-1f40bc753ddf-454055-33","boot_ms":454055,"event":"shutdown_request_started","request_start_boot_ms":454055,"request_start_wall_ms":1796407769953,"severity":"critical","wall_ms":1796407769954}
+Explicit guest reboot: b45bf5d8-356d-4099-9450-0bac501bce84 -> ca571c70-27af-4892-aa07-2f342835b0ff
+Enabled system service reacquired OL without new commitment
+=== Qualification storage ===
+Filesystem             Avail Mounted on
+/dev/sda1      2147489513472 /mnt/plex_tv_3
+709959680	/mnt/plex_tv_3/.nut-guardian-vm-031.6sSfwQRX
+159837 serial.log
+Remaining allocation on qualification storage: 0 bytes. No snapshots or libvirt domain were created.
+/dev/sda1      2147489517568 /mnt/plex_tv_3
+83992 .work/vm-031-first-serial.log
+159837 .work/vm-031-final-serial.log

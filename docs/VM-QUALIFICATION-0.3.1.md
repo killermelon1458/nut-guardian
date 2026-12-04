@@ -156,3 +156,80 @@ permissions stay unchanged. An approved future system role may mount
 only these two existing files read-only inside separate workers. Review
 that delegation before installing the templates, including the configured
 worker UID and root-owned commands. The installer does not grant access.
+
+## Recreate the qualification guest used for this release
+
+The repository scripts automate the same disposable setup. Use an
+owner-approved, sufficiently free mounted filesystem and a new private
+directory. For this run, existing Ubuntu and Zorin VM disks were not
+reused because their in-guest data and credentials were outside scope.
+The clean [Ubuntu Noble 2026-10-17 cloud image](https://cloud-images.ubuntu.com/noble/20261017/)
+has a 3.5 GiB virtual disk and its download allocated about 593 MiB.
+The maximum possible allocation was bounded by the new overlay's virtual
+disk plus the shared-to-this-run base and small fixture files, under
+4.3 GiB. 2 vCPUs and 1.5 GiB RAM were assigned. There is no bridged
+network, USB passthrough, shared host folder or host management socket.
+
+```sh
+work=$(mktemp -d /path/on/approved-storage/.nut-guardian-vm-031.XXXXXXXX)
+origin=https://cloud-images.ubuntu.com/noble/20261017
+curl -fsSL "$origin/SHA256SUMS" -o "$work/SHA256SUMS"
+curl -fsSL --max-filesize 900000000 "$origin/noble-server-cloudimg-amd64.img" -o "$work/noble-server-cloudimg-amd64.img"
+(cd "$work" && rg '[ *]noble-server-cloudimg-amd64\.img$' SHA256SUMS | sha256sum --check)
+tools/qualification-vm.sh boot "$work"
+# Continue after guest SSH and the marker are ready.
+git archive HEAD README.md config deploy docs hooks tools |
+  tools/qualification-vm.sh ssh "$work" 'mkdir -p guardian-qual && tar -x -C guardian-qual'
+tar -c target/release/nut-guardian |
+  tools/qualification-vm.sh ssh "$work" 'tar -x -C guardian-qual'
+tools/qualification-vm.sh ssh "$work" 'cd guardian-qual && ./tools/qualification-vm-provision.sh'
+```
+
+After the guest-only tests, preserve serial and scoped journal evidence
+outside the temporary directory. Stop and clean the two qualification-only
+QCOW2 images plus seed and generated key. The cleanup refuses a running
+guest, an open image, and an external backing chain.
+
+```sh
+tools/qualification-vm.sh stop "$work"
+tools/qualification-vm.sh cleanup "$work"
+# Preserve its small serial log before removing the now-unused directory.
+```
+
+## 2026-12-04 qualification record
+
+The clean Ubuntu guest reported systemd 255.4-1ubuntu8.18 and pkcheck 124.
+The harmless broker accepted the intended main process and rejected a
+separate process with the same UID. The real system installer succeeded
+after removing the harmless trial units. With the broker socket stopped,
+both fixed system workers accepted the protection-unavailable mock
+message. The healthy provider continued promptly in both directed stall
+cases. The other provider failed about 10 seconds later.
+
+At 12:08:19 CST the guest reported five rejected low-battery requests
+and retained commitment. Both mock providers then accepted the terminal
+failure alerts. After Guardian explicitly observed the unavailable
+broker and it was restored, the guest logged a new retry series at
+12:09:29 CST. The QEMU process exited normally and the guest kernel
+reported `Power down`. A cold start and then an explicit guest reboot
+both recovered online telemetry. The protected boot history did not
+authorize a new shutdown. See [guest results](evidence/0.3.1-vm.log).
+
+### Storage accounting
+
+- Mount free before creation: **2,147,489,513,472 bytes**.
+- Peak observed allocation: **709,959,680 bytes** (about 677 MiB).
+  The downloaded base accounted for 621,289,472 bytes and the overlay
+  for 88,088,576 bytes.
+- Mount free after cleanup: **2,147,489,517,568 bytes**. Free space is a
+  filesystem snapshot shared with other host workloads.
+- Deleted: the downloaded Noble base, private QCOW2 overlay, seed ISO,
+  cloud-init seed files and generated SSH material. No snapshots or
+  libvirt domain were created. Existing libvirt VM images were checked
+  separately and remained untouched. No qualification VM process or
+  storage directory remains.
+- Retained: the scoped evidence log (7,954 bytes), installer and replay
+  evidence, and the two small serial logs (83,992 and 159,837 bytes) in
+  the repository's ignored local work directory. The guarded lifecycle
+  and guest provisioning scripts recreate the environment from the
+  verified clean image.
