@@ -791,3 +791,126 @@ fn advisory_predicates_cannot_reach_external_actions_through_nested_conditions()
         assert!(config.validate().is_err());
     }
 }
+
+#[test]
+fn flapping_external_actions_remain_bounded_across_process_restarts() {
+    let mut config = profile();
+    config.conditions.insert(
+        "above".into(),
+        config::Condition::Numeric {
+            metric: "battery.charge".into(),
+            op: config::Compare::Gt,
+            value: 50.0,
+        },
+    );
+    config.actions.insert(
+        "flap_exec".into(),
+        Action::Exec {
+            command: hook_def(false).command,
+        },
+    );
+    config.actions.insert(
+        "flap_alert".into(),
+        Action::Notify {
+            command: hook_def(false).command,
+            template: String::new(),
+            retries: 0,
+        },
+    );
+    config.rules.push(
+        toml::from_str("id='flap'\nwhen='above'\nactions=['flap_exec','flap_alert']").unwrap(),
+    );
+    let mut eng = Engine::new(&config, state());
+    let mut emitted = 0;
+    let mut summaries = 0;
+    for seconds in (0..3600).step_by(2) {
+        if seconds % 90 == 0 {
+            let mut state: State =
+                serde_json::from_slice(&serde_json::to_vec(&eng.state).unwrap()).unwrap();
+            state.restore("synthetic-boot".into(), seconds * 1000);
+            eng = Engine::new(&config, state);
+        }
+        let d = observe(
+            &mut eng,
+            seconds,
+            Some("OL"),
+            Some(if seconds % 4 == 0 { "49" } else { "51" }),
+        );
+        emitted += d
+            .effects
+            .iter()
+            .filter(|effect| matches!(effect.kind, EffectKind::Exec | EffectKind::Notify))
+            .count();
+        summaries += usize::from(event(&d, "action_suppression_summary"));
+    }
+    assert_eq!(emitted, 24);
+    assert!(summaries > 0);
+}
+
+#[test]
+fn emergency_after_terminal_failure_gets_one_bounded_new_series() {
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    config.shutdown.attempts = 1;
+    config.shutdown.escalation_series = 2;
+    let mut eng = Engine::new(&config, state());
+    for seconds in [0, 15, 30] {
+        let _ = observe(&mut eng, seconds, Some("OB"), None);
+    }
+    let first = eng.state.shutdown_execution.as_ref().unwrap().clone();
+    let deny = |engine: &mut Engine<'_>, id: String| {
+        engine.receipt(Receipt {
+            id,
+            pick: crate::policy::Pick {
+                incident: "fixture".into(),
+                rule: "fixture".into(),
+                action: "graceful".into(),
+                severity: Severity::Critical,
+            },
+            workload: None,
+            recovery: false,
+            alarm: false,
+            outcome: Outcome::Failed,
+            detail: "mock".into(),
+        })
+    };
+    deny(&mut eng, first.action_id.unwrap());
+    assert!(event(
+        &observe(&mut eng, 33, Some("OB"), None),
+        "shutdown_terminal_failure"
+    ));
+    assert!(observe(&mut eng, 40, Some("OB LB"), None)
+        .effects
+        .is_empty());
+    let later = observe(&mut eng, 60, Some("OB LB"), None);
+    assert_eq!(shutdown(&later), Some(true));
+    let second = eng.state.shutdown_execution.as_ref().unwrap();
+    assert_eq!(second.deadline_ms, first.deadline_ms);
+    assert_eq!(second.series, 2);
+    let action_id = second.action_id.clone().unwrap();
+    deny(&mut eng, action_id);
+    observe(&mut eng, 63, Some("OB LB"), None);
+    eng.request_shutdown_retry("operator", false);
+    assert!(observe(&mut eng, 120, Some("OB LB"), None)
+        .effects
+        .is_empty());
+    assert!(eng.state.committed);
+}
+
+#[test]
+fn independent_delivery_and_beeper_do_not_arm_host_shutdown() {
+    use crate::config::{Capabilities, Execution};
+    let mut config = profile();
+    config.capabilities = Some(Capabilities {
+        pushover: Execution::Live,
+        email: Execution::Simulated,
+        beeper: Execution::Simulated,
+        host_shutdown: Execution::Disabled,
+        ..Capabilities::default()
+    });
+    config.validate().unwrap();
+    let mut eng = Engine::new(&config, state());
+    let result = observe(&mut eng, 0, Some("OB LB"), None);
+    assert!(event(&result, "shutdown_capability_disabled"));
+    assert!(!eng.state.committed && shutdown(&result).is_none());
+}

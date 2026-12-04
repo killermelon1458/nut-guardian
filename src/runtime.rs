@@ -1,5 +1,6 @@
-use crate::config::{Config, Mode, Severity, Trust};
+use crate::config::{Config, Execution, Mode, Severity, Trust};
 use crate::execute::{self, Job, Workers};
+use crate::health::Health;
 use crate::logging::{self, Logger};
 use crate::nut::{self, Client, Sample};
 use crate::policy::{Clock, EffectKind, Engine, Phase, State};
@@ -201,46 +202,16 @@ pub fn run(config: Arc<Config>, paths: &Paths) -> Result<(), String> {
 
 pub fn service_config(
     primary: &Path,
-    fallback: &Path,
+    _legacy_fallback: &Path,
     scope: &str,
 ) -> Result<(Config, Option<String>), String> {
     if !matches!(scope, "user" | "system") {
         return Err("invalid service scope".into());
     }
-    let checked = crate::config::load(primary).and_then(|config| {
-        if scope == "user" || config.mode == Mode::DryRun {
-            dry_only(&config)?;
-        } else {
-            crate::execute::validate_host_deployment(&config)?;
-        }
-        Ok(config)
-    });
-    match checked {
-        Ok(config) => Ok((config, None)),
-        Err(error) => {
-            let mut fallback=crate::config::load(fallback).map_err(|other|
-                format!("operator profile rejected ({error}); observation fallback unavailable ({other})"))?;
-            dry_only(&fallback)?;
-            for rule in &mut fallback.rules {
-                rule.actions.retain(|id| {
-                    !matches!(fallback.actions[id], crate::config::Action::Notify { .. })
-                });
-                rule.recovery_actions.retain(|id| {
-                    !matches!(fallback.actions[id], crate::config::Action::Notify { .. })
-                });
-            }
-            fallback.rules.retain(|rule| !rule.actions.is_empty());
-            fallback.alarm.notify.clear();
-            fallback.recovery.notify.clear();
-            for policy in fallback.workloads.values_mut() {
-                policy.notify.clear();
-            }
-            fallback.shutdown.failure_notify.clear();
-            fallback.logging.journal = true;
-            fallback.logging.severity = Severity::Warning.min(fallback.logging.severity);
-            Ok((fallback, Some(error)))
-        }
-    }
+    let valid = crate::config::load(primary).map_err(|error| {
+        format!("operator profile rejected; no automatic substitution: {error}")
+    })?;
+    Ok((valid, None))
 }
 
 pub fn run_with_warning(
@@ -258,47 +229,65 @@ pub fn run_with_warning(
         .map_err(|e| e.to_string())?
         .trim()
         .to_owned();
-    let checkpoint = paths.runtime.join(if profile_problem.is_some() {
-        "observation-safety.json"
-    } else {
-        "safety.json"
-    });
-    let state_root = if profile_problem.is_some() {
-        paths.state.join("observation")
-    } else {
-        paths.state.clone()
-    };
-    let runtime_copy = store::checked(&checkpoint)
+    let profile = config.effective_profile();
+    if profile.host_shutdown == Execution::Live {
+        crate::broker::protect_address_space().map_err(|e| e.to_string())?;
+    }
+    let checkpoint = paths.runtime.join("safety.json");
+    let journal = paths.runtime.join("safety-journal.json");
+    let primary = store::checked(&checkpoint)
         .ok()
-        .filter(|item| item.boot_id == boot);
-    let (store, initial) = Store::start(state_root).map_err(|error| error.to_string())?;
+        .filter(|value| value.boot_id == boot);
+    let mirror = store::checked(&journal)
+        .ok()
+        .filter(|value| value.boot_id == boot);
+    let (mut store, initial) = Store::start(paths.state.clone()).map_err(|e| e.to_string())?;
     let timestamp = clock();
-    let same_boot_checkpoint = runtime_copy.is_some();
-    let selected = runtime_copy
+    let same_boot_checkpoint = primary.is_some() || mirror.is_some();
+    let same_boot_loss = !same_boot_checkpoint
+        && initial
+            .state
+            .as_ref()
+            .is_some_and(|state| state.boot_id == boot && state.generation > 0);
+    let mirror_used = primary.is_none() && mirror.is_some();
+    let selected = primary
         .into_iter()
+        .chain(mirror)
         .chain(initial.state)
-        .max_by_key(|item| item.generation);
-    let mut state = selected.unwrap_or_else(|| {
-        let mut state = State::new(boot.clone());
-        state.uncertain_start = initial.established;
-        state
-    });
-    let error = initial.problem.or_else(|| {
-        if !initial.established && !same_boot_checkpoint {
-            Some("no previous safety state was found".into())
-        } else {
-            None
+        .max_by_key(|state| state.generation);
+    let unrecoverable = selected.is_none() && initial.established;
+    let mut state = selected.unwrap_or_else(|| State::new(boot.clone()));
+    if unrecoverable || same_boot_loss {
+        state.uncertain_start = true;
+        if state.last_power == Some(crate::nut::Power::Online) {
+            state.last_power = None;
         }
-    });
+    }
+    let error = if same_boot_loss {
+        Some("same-boot checkpoints absent; latest safety generation unknown".into())
+    } else if mirror_used {
+        Some("primary checkpoint missing; recovered the current boot journal".into())
+    } else {
+        initial.problem.or_else(|| {
+            (!initial.established && !same_boot_checkpoint)
+                .then(|| "no previous safety state was found".into())
+        })
+    };
     state.restore(boot, timestamp.boot_ms);
     let mut engine = Engine::new(&config, state);
-    let log_settings = config.logging.clone();
+    let mut log_settings = config.logging.clone();
+    if !profile.logging {
+        log_settings.telemetry = false;
+        log_settings.text = false;
+        log_settings.events = false;
+    }
+    let mut health = Health::start(config.clone()).map_err(|e| e.to_string())?;
     let mut logger =
         Logger::new(&paths.logs, log_settings.clone()).map_err(|error| error.to_string())?;
     if let Some(error) = error {
         audit(
             &mut logger,
-            json!({"event":"state_unavailable","detail":error,"severity":"warning"}),
+            json!({"event":"state_unavailable","detail":error,"severity":if unrecoverable||same_boot_loss {"critical"} else {"warning"}}),
             timestamp,
         );
     }
@@ -318,9 +307,11 @@ pub fn run_with_warning(
     );
     let mut client = client(&config);
     let mut last_state = Vec::new();
+    let mut action_failures: BTreeMap<String, Value> = BTreeMap::new();
     let mut held_recovery: BTreeMap<String, (u64, Job)> = BTreeMap::new();
     let watchdog = Watchdog::new();
     let mut last_error = None;
+    let mut state_alert = unrecoverable || same_boot_loss;
     let mut last_sample = None;
     let mut last_logged = None;
     let mut last_health = None;
@@ -332,6 +323,20 @@ pub fn run_with_warning(
         let sampled_at = clock().boot_ms;
         let retry = engine.advance_shutdown(sampled_at);
         let mut audit_records = retry.audit;
+        if retry
+            .effects
+            .iter()
+            .any(|effect| matches!(effect.kind, EffectKind::Shutdown { .. }))
+        {
+            persist_checkpoint(
+                &mut engine.state,
+                &checkpoint,
+                &journal,
+                &store,
+                &mut last_state,
+                &mut audit_records,
+            );
+        }
         for effect in retry.effects {
             dispatch(
                 &config,
@@ -347,9 +352,53 @@ pub fn run_with_warning(
         let boundary = engine
             .next_shutdown_boundary(sampled_at)
             .map(|deadline| (deadline, config.timeout_ms));
-        let current = acquire(&mut client, config.retries, boundary);
+        let current = if profile.telemetry {
+            acquire(&mut client, config.retries, boundary)
+        } else {
+            Sample {
+                error: Some("telemetry disabled".into()),
+                wall_ms: clock().wall_ms,
+                ..Sample::default()
+            }
+        };
         let now = clock();
         engine.set_receipt_time(now.boot_ms);
+        if let Some(active) = &mut store {
+            if let Some(late) = active.late_initial() {
+                if let Some(older) = late.state {
+                    // Resume persistence without replacing newer policy state.
+                    // A proven current-boot outage or commitment may tighten it.
+                    if older.boot_id == engine.state.boot_id {
+                        if engine.state.online_samples < 2 {
+                            engine.state.outage_ms = engine
+                                .state
+                                .outage_ms
+                                .into_iter()
+                                .chain(older.outage_ms)
+                                .min();
+                            if engine.state.last_power.is_none() {
+                                engine.state.last_power = older.last_power;
+                            }
+                        }
+                        if !engine.state.committed
+                            && older.shutdown_execution.as_ref().is_some_and(|item| {
+                                item.boot_id == engine.state.boot_id
+                                    && item.belongs_to(config.shutdown_mode())
+                            })
+                        {
+                            let mut recovered = older.clone();
+                            recovered.restore(engine.state.boot_id.clone(), now.boot_ms);
+                            engine.state.committed = recovered.committed;
+                            engine.state.shutdown_execution = recovered.shutdown_execution;
+                        }
+                    }
+                    engine.state.generation = engine.state.generation.max(older.generation);
+                }
+                last_state.clear();
+                audit_records
+                    .push(json!({"event":"durable_state_writer_recovered","severity":"warning"}));
+            }
+        }
         if let Some(store) = &store {
             while let Ok(error) = store.errors.try_recv() {
                 if last_state_write_err
@@ -367,36 +416,28 @@ pub fn run_with_warning(
             audit_records.push(json!({"event":"shutdown_request_started","action_id":id,
                 "request_start_boot_ms":time.boot_ms,"request_start_wall_ms":time.wall_ms,"severity":"critical"}));
         }
+        let mut alarm_alerts = Vec::new();
         while let Ok(receipt) = workers.receipts.try_recv() {
-            let report = receipt.alarm
-                && matches!(
-                    receipt.outcome,
-                    crate::policy::Outcome::Failed | crate::policy::Outcome::Uncertain
-                )
-                && engine.state.alarm.attempts >= config.alarm.attempts;
-            let failed_id = receipt.id.clone();
-            let failed_pick = receipt.pick.clone();
-            audit_records.push(engine.receipt(receipt));
-            if report {
-                let context = Arc::new(effect_context(&config, &engine.state, &current, now));
-                for action in &config.alarm.notify {
-                    let mut pick = failed_pick.clone();
-                    pick.action.clone_from(action);
-                    let effect = crate::policy::Effect {
-                        id: format!("{failed_id}-{action}"),
-                        pick,
-                        kind: EffectKind::Notify,
-                    };
-                    if let Err(job) = workers.dispatch(Job {
-                        effect,
-                        context: context.clone(),
-                    }) {
-                        for receipt in execute::rejected(&config, *job) {
-                            audit_records.push(engine.receipt(receipt));
-                        }
-                    }
-                }
+            let failed = matches!(
+                receipt.outcome,
+                crate::policy::Outcome::Failed | crate::policy::Outcome::Uncertain
+            );
+            if receipt.alarm && failed && engine.state.alarm.attempts >= config.alarm.attempts {
+                alarm_alerts.push(receipt.pick.clone());
             }
+            if failed {
+                if action_failures.len() < 128 || action_failures.contains_key(&receipt.pick.action)
+                {
+                    action_failures.insert(
+                        receipt.pick.action.clone(),
+                        json!({"detail":receipt.detail,
+                        "boot_ms":now.boot_ms,"action_id":receipt.id}),
+                    );
+                }
+            } else {
+                action_failures.remove(&receipt.pick.action);
+            }
+            audit_records.push(engine.receipt(receipt));
         }
         if let Ok(reset) = read_json::<Value>(&paths.runtime.join("reset.json")) {
             let request = paths.runtime.join("reset.json");
@@ -424,6 +465,11 @@ pub fn run_with_warning(
                         json!({"event":"state_uncertainty_acknowledged","severity":"warning"}),
                     );
                 }
+                if reset["shutdown_retry"] == "confirmed" {
+                    engine.request_shutdown_retry("operator retry", false);
+                    audit_records
+                        .push(json!({"event":"shutdown_retry_requested","severity":"warning"}));
+                }
                 if let Some(id) = reset["rule"].as_str() {
                     if let Some(rule) = engine.state.rules.get_mut(id) {
                         rule.latched = false;
@@ -434,7 +480,36 @@ pub fn run_with_warning(
                 }
             }
         }
-        let mut decision = engine.step(current.clone(), now);
+        let mut decision = if profile.telemetry {
+            engine.step(current.clone(), now)
+        } else {
+            engine.advance_shutdown(now.boot_ms)
+        };
+        for pick in alarm_alerts {
+            engine.notify_actions(&config.alarm.notify, &pick, now.boot_ms, &mut decision);
+        }
+        if state_alert {
+            engine.operational_alert("safety_state_uncertain", now.boot_ms, &mut decision);
+            state_alert = false;
+        }
+        health.telemetry(current.power().is_some(), now.boot_ms);
+        for (name, result) in health.changes(now.boot_ms) {
+            if let Some(problem) = result {
+                audit_records.push(json!({"event":"capability_unavailable","capability":name,"detail":problem,"severity":"critical"}));
+                engine.operational_alert(
+                    &format!("{name}_unavailable"),
+                    now.boot_ms,
+                    &mut decision,
+                );
+            } else {
+                audit_records.push(
+                    json!({"event":"capability_available","capability":name,"severity":"info"}),
+                );
+                if name == "host_shutdown" {
+                    engine.request_shutdown_retry("broker authorization restored", false);
+                }
+            }
+        }
         audit_records.append(&mut decision.audit);
         let fsd = current.flags().is_some_and(|flags| flags.contains("FSD"));
         if fsd && !external_fsd {
@@ -463,37 +538,19 @@ pub fn run_with_warning(
         } else {
             Arc::new(effect_context(&config, &engine.state, &current, now))
         };
-        // Hand off the highest-priority request before any filesystem operation.
-        decision.effects.retain(|effect| {
-            if !matches!(effect.kind, EffectKind::Shutdown { .. }) {
-                return true;
-            }
-            dispatch(
-                &config,
-                &workers,
-                &mut engine,
-                Job {
-                    effect: effect.clone(),
-                    context: context.clone(),
-                },
-                &mut audit_records,
-            );
-            false
-        });
-        let encoded = serde_json::to_vec(&engine.state).map_err(|e| e.to_string())?;
-        if encoded != last_state {
-            engine.state.generation = engine.state.generation.saturating_add(1);
-            let data: Vec<u8> = serde_json::to_vec(&engine.state).map_err(|e| e.to_string())?;
-            // Service runtime directories are on tmpfs and preserved across service restarts.
-            // This copy provides same-boot crash continuity without a durable sync.
-            if let Err(error) = atomic(&checkpoint, &data, false) {
-                audit_records.push(json!({"event":"checkpoint_write_failed","detail":error.to_string(),"severity":"critical"}));
-            }
-            if let Some(store) = &store {
-                store.submit(engine.state.generation, Arc::from(data.as_slice()));
-            }
-            last_state = data;
-        }
+        // Record attempted shutdown on boot-local tmpfs before hand-off. The
+        // durable mailbox never synchronizes on this thread.
+        persist_checkpoint(
+            &mut engine.state,
+            &checkpoint,
+            &journal,
+            &store,
+            &mut last_state,
+            &mut audit_records,
+        );
+        decision
+            .effects
+            .sort_by_key(|effect| !matches!(effect.kind, EffectKind::Shutdown { .. }));
         for effect in decision.effects {
             let job = Job {
                 effect,
@@ -562,6 +619,29 @@ pub fn run_with_warning(
         }
         let mut status = snapshot(&config, &engine.state, &current, now);
         status["profile_fallback"] = json!(profile_fallback);
+        status["capabilities"] = health.json();
+        status["action_failures"] = json!(action_failures);
+        status["protection"] = json!({"host_shutdown_requested":profile.host_shutdown,
+            "host_shutdown_unavailable":health.host_unavailable(),
+            "outstanding_failure":engine.state.phase==Phase::ShutdownFailed ||
+                engine.state.shutdown_execution.as_ref().is_some_and(|item|item.progress_unconfirmed),
+            "state_uncertain":engine.state.uncertain_start});
+        watchdog.send(if engine.state.phase == Phase::ShutdownFailed {
+            "STATUS=Monitoring active; committed host shutdown failed"
+        } else if engine
+            .state
+            .shutdown_execution
+            .as_ref()
+            .is_some_and(|item| item.progress_unconfirmed)
+        {
+            "STATUS=Monitoring active; accepted shutdown has not progressed"
+        } else if health.host_unavailable() {
+            "STATUS=Monitoring active; requested host protection unavailable"
+        } else if profile.host_shutdown != Execution::Live {
+            "STATUS=Monitoring active; host protection not armed"
+        } else {
+            "STATUS=Monitoring active; host broker verified, see protection status"
+        });
         status["durability"] = json!({"current_generation":engine.state.generation,
             "durable_generation":store.as_ref().map(Store::generation),
             "recovery_reservations_waiting":held_recovery.len()});
@@ -585,6 +665,35 @@ pub fn run_with_warning(
     }
 }
 
+fn persist_checkpoint(
+    state: &mut State,
+    primary: &Path,
+    journal: &Path,
+    store: &Option<Store>,
+    last: &mut Vec<u8>,
+    audit: &mut Vec<Value>,
+) {
+    let Ok(current) = serde_json::to_vec(state) else {
+        return;
+    };
+    if current == *last {
+        return;
+    }
+    state.generation = state.generation.saturating_add(1);
+    let Ok(data) = serde_json::to_vec(state) else {
+        return;
+    };
+    for path in [journal, primary] {
+        if let Err(error) = atomic(path, &data, false) {
+            audit.push(json!({"event":"checkpoint_write_failed","detail":error.to_string(),"severity":"critical"}));
+        }
+    }
+    if let Some(store) = store.as_ref().filter(|store| !store.awaiting_initial()) {
+        store.submit(state.generation, Arc::from(data.as_slice()));
+    }
+    *last = data;
+}
+
 fn dispatch(
     config: &Config,
     workers: &Workers,
@@ -599,7 +708,9 @@ fn dispatch(
         "rule":effect.pick.rule,"action":effect.pick.action,"severity":effect.pick.severity,
         "dispatch_boot_ms":actual.boot_ms,"dispatch_wall_ms":actual.wall_ms}),
     );
-    if config.mode == Mode::DryRun && matches!(job.effect.kind, EffectKind::Shutdown { .. }) {
+    if config.shutdown_mode() == Mode::DryRun
+        && matches!(job.effect.kind, EffectKind::Shutdown { .. })
+    {
         engine.shutdown_dispatched(&job.effect.id, actual.boot_ms);
         records.push(engine.receipt(execute::shutdown(config, job.effect)));
         return;
@@ -666,14 +777,16 @@ pub fn reset(paths: &Paths, kind: &str, id: &str) -> Result<(), String> {
     if !nut::token(id)
         || !matches!(
             kind,
-            "rule" | "workload" | "ownership" | "state_uncertainty"
+            "rule" | "workload" | "ownership" | "state_uncertainty" | "shutdown_retry"
         )
     {
         return Err("invalid reset identifier".into());
     }
     let status: Value = read_json(&paths.runtime.join("status.json")).map_err(|e| e.to_string())?;
     let key = if kind == "rule" { "rules" } else { "workloads" };
-    if kind != "state_uncertainty" && status["state"][key].get(id).is_none() {
+    if !matches!(kind, "state_uncertainty" | "shutdown_retry")
+        && status["state"][key].get(id).is_none()
+    {
         return Err("identifier is absent from current state".into());
     }
     let _lock = lock(&paths.runtime.join("admin.lock")).map_err(|e| e.to_string())?;
@@ -735,8 +848,33 @@ pub fn replay(config: &Config, input: impl io::BufRead) -> Result<(), String> {
     Ok(())
 }
 
+pub fn observation_only(config: &Config) -> Result<(), String> {
+    let requested = config.effective_profile();
+    if requested.host_shutdown == Execution::Live || requested.ups_output == Execution::Live {
+        return Err("observation installer refuses live host or UPS output control".into());
+    }
+    Ok(())
+}
+
 pub fn dry_only(config: &Config) -> Result<(), String> {
-    if config.mode != Mode::DryRun || config.shutdown.arm || config.alarm.enabled {
+    let profile = config.effective_profile();
+    if config.mode != Mode::DryRun
+        || config.shutdown.arm
+        || config.alarm.enabled
+        || [
+            profile.host_shutdown,
+            profile.ups_output,
+            profile.beeper,
+            profile.notifications,
+            profile.pushover,
+            profile.email,
+            profile.exec,
+            profile.mitigation,
+            profile.recovery,
+            profile.preparation,
+        ]
+        .contains(&Execution::Live)
+    {
         return Err("initial installer accepts dry_run, unarmed shutdown and unmanaged beeper settings only".into());
     }
     Ok(())

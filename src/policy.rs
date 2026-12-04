@@ -1,4 +1,4 @@
-use crate::config::{Action, Condition, Config, Rule, Severity};
+use crate::config::{Action, Condition, Config, Execution, Rule, Severity};
 use crate::nut::{Beeper, Power, Sample};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -147,6 +147,14 @@ pub struct State {
     pub shutdown_execution: Option<ShutdownExecution>,
     #[serde(default)]
     pub exec_last_ms: BTreeMap<String, u64>,
+    #[serde(default)]
+    configured_shutdown_mode: Option<crate::config::Mode>,
+    #[serde(default)]
+    action_runs: BTreeMap<String, Vec<u64>>,
+    #[serde(default)]
+    ordinary_runs: Vec<u64>,
+    #[serde(default)]
+    critical_runs: Vec<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -186,6 +194,26 @@ pub struct ShutdownExecution {
     pub action_id: Option<String>,
     pub dispatch_ms: Option<u64>,
     pub notified: bool,
+    #[serde(default = "first_series")]
+    pub series: u8,
+    #[serde(default)]
+    series_started_ms: u64,
+    #[serde(default)]
+    pub pending_escalation: Option<String>,
+    #[serde(default)]
+    pub accepted_ms: Option<u64>,
+    #[serde(default)]
+    pub progress_unconfirmed: bool,
+}
+
+fn first_series() -> u8 {
+    1
+}
+
+impl ShutdownExecution {
+    pub fn belongs_to(&self, mode: crate::config::Mode) -> bool {
+        self.mode == mode
+    }
 }
 
 impl State {
@@ -209,6 +237,10 @@ impl State {
             previous_boot: None,
             shutdown_execution: None,
             exec_last_ms: BTreeMap::new(),
+            configured_shutdown_mode: None,
+            action_runs: BTreeMap::new(),
+            ordinary_runs: vec![],
+            critical_runs: vec![],
         }
     }
 
@@ -236,6 +268,11 @@ impl State {
             self.phase = Phase::Normal;
             self.rules.clear();
             self.exec_last_ms.clear();
+            for stamps in self.action_runs.values_mut() {
+                stamps.fill(now);
+            }
+            self.ordinary_runs.fill(now);
+            self.critical_runs.fill(now);
             self.alarm = AlarmState::default();
         } else {
             for rule in self.rules.values_mut() {
@@ -435,6 +472,7 @@ pub struct Engine<'a> {
     pub state: State,
     rules: Vec<&'a Rule>,
     last_boot_ms: u64,
+    suppressed: (u64, u64),
 }
 
 impl<'a> Engine<'a> {
@@ -456,19 +494,30 @@ impl<'a> Engine<'a> {
                 workload.pending = None;
             }
         }
+        let mode = config.shutdown_mode();
         if state
-            .shutdown_execution
-            .as_ref()
-            .is_some_and(|item| item.boot_id != state.boot_id || item.mode != config.mode)
+            .configured_shutdown_mode
+            .is_some_and(|previous| previous != mode)
+            || state
+                .shutdown_execution
+                .as_ref()
+                .is_some_and(|item| item.boot_id != state.boot_id || item.mode != mode)
         {
             state.committed = false;
             state.shutdown_execution = None;
+            state.preparation = None;
+            state.last_power = None;
+            state.outage_ms = None;
+            state.loss_ms = None;
+            state.rules.clear();
         }
+        state.configured_shutdown_mode = Some(mode);
         Self {
             config,
             state,
             rules,
             last_boot_ms: 0,
+            suppressed: (0, 0),
         }
     }
 
@@ -670,7 +719,7 @@ impl<'a> Engine<'a> {
         let battery_history = self.state.outage_ms.is_some();
         if self.state.committed
             && self.state.shutdown_execution.is_none()
-            && self.config.mode != crate::config::Mode::DryRun
+            && self.config.shutdown_mode() != crate::config::Mode::DryRun
         {
             // Legacy commitments have no execution evidence or mode. Require current battery evidence.
             if sample.power() == Some(Power::Battery) {
@@ -688,7 +737,7 @@ impl<'a> Engine<'a> {
         }
         if confirmed_online
             && self.state.committed
-            && self.config.mode == crate::config::Mode::DryRun
+            && self.config.shutdown_mode() == crate::config::Mode::DryRun
             && emergency.is_none()
             && shutdown.is_none()
         {
@@ -697,6 +746,9 @@ impl<'a> Engine<'a> {
             decision
                 .audit
                 .push(json!({"event":"dry_run_incident_closed","severity":"info"}));
+        }
+        if self.state.committed && emergency.is_some() {
+            self.request_shutdown_retry("new emergency", true);
         }
         if let Some(pick) = emergency {
             self.commit(pick, true, now, &mut decision);
@@ -925,6 +977,10 @@ impl<'a> Engine<'a> {
                 json!({"event":"phase","from":old_phase,"to":self.state.phase,"severity":"info"}),
             );
         }
+        if self.suppressed.0 > 0 && now.saturating_sub(self.suppressed.1) >= 60_000 {
+            decision.audit.push(json!({"event":"action_suppression_summary","count":self.suppressed.0,"severity":"warning"}));
+            self.suppressed = (0, now);
+        }
         decision
     }
 
@@ -965,6 +1021,13 @@ impl<'a> Engine<'a> {
         if self.state.committed {
             return;
         }
+        if self.config.capabilities.is_some()
+            && self.config.effective_profile().host_shutdown == Execution::Disabled
+        {
+            decision.record("shutdown_capability_disabled", &pick, Value::Null);
+            self.state.preparation = None;
+            return;
+        }
         self.state.committed = true;
         let deadline = if emergency {
             now
@@ -980,7 +1043,7 @@ impl<'a> Engine<'a> {
             json!({"emergency":emergency,"mode":self.config.mode,"protective_deadline_boot_ms":deadline}));
         self.state.shutdown_execution = Some(ShutdownExecution {
             boot_id: self.state.boot_id.clone(),
-            mode: self.config.mode,
+            mode: self.config.shutdown_mode(),
             pick: pick.clone(),
             emergency,
             deadline_ms: deadline,
@@ -992,7 +1055,39 @@ impl<'a> Engine<'a> {
             action_id: None,
             dispatch_ms: None,
             notified: false,
+            series: 1,
+            series_started_ms: now,
+            pending_escalation: None,
+            accepted_ms: None,
+            progress_unconfirmed: false,
         });
+    }
+
+    pub fn notify_actions(
+        &mut self,
+        actions: &[String],
+        pick: &Pick,
+        now: u64,
+        decision: &mut Decision,
+    ) {
+        for id in actions {
+            let mut notice = pick.clone();
+            notice.action = id.clone();
+            notice.severity = Severity::Critical;
+            self.emit(notice, EffectKind::Notify, now, decision);
+        }
+    }
+
+    pub fn operational_alert(&mut self, reason: &str, now: u64, decision: &mut Decision) {
+        for id in &self.config.shutdown.failure_notify {
+            let pick = Pick {
+                incident: self.state.boot_id.clone(),
+                rule: reason.into(),
+                action: id.clone(),
+                severity: Severity::Critical,
+            };
+            self.emit(pick, EffectKind::Notify, now, decision);
+        }
     }
 
     pub fn advance_shutdown(&mut self, now: u64) -> Decision {
@@ -1004,6 +1099,24 @@ impl<'a> Engine<'a> {
 
     pub fn set_receipt_time(&mut self, now: u64) {
         self.last_boot_ms = now;
+    }
+
+    pub fn request_shutdown_retry(&mut self, reason: &str, emergency: bool) {
+        if let Some(item) = self.state.shutdown_execution.as_mut() {
+            if item.series >= self.config.shutdown.escalation_series
+                || item.stage == ShutdownStage::Simulated
+            {
+                return;
+            }
+            if emergency {
+                if !item.emergency {
+                    item.emergency = true;
+                    item.pending_escalation = Some(reason.into());
+                }
+            } else if item.stage == ShutdownStage::TerminalFailure || item.progress_unconfirmed {
+                item.pending_escalation = Some(reason.into());
+            }
+        }
     }
 
     fn shutdown_progress(&mut self, now: u64, decision: &mut Decision) {
@@ -1019,6 +1132,51 @@ impl<'a> Engine<'a> {
             } else {
                 ShutdownStage::TerminalFailure
             };
+        }
+        if item.stage == ShutdownStage::RequestAccepted
+            && !item.progress_unconfirmed
+            && elapsed(
+                now,
+                item.accepted_ms,
+                self.config.shutdown.accepted_watch_secs,
+            )
+        {
+            item.progress_unconfirmed = true;
+            let pick = item.pick.clone();
+            decision.record(
+                "shutdown_progress_unconfirmed",
+                &pick,
+                json!("host still running after accepted request"),
+            );
+            for action in &self.config.shutdown.failure_notify {
+                let mut notice = pick.clone();
+                notice.action = action.clone();
+                notice.severity = Severity::Critical;
+                self.emit(notice, EffectKind::Notify, now, decision);
+            }
+            return;
+        }
+        if (item.stage == ShutdownStage::TerminalFailure || item.progress_unconfirmed)
+            && item.pending_escalation.is_some()
+            && item.series < self.config.shutdown.escalation_series
+            && elapsed(
+                now,
+                Some(item.series_started_ms),
+                self.config.shutdown.escalation_backoff_secs,
+            )
+        {
+            item.series += 1;
+            item.series_started_ms = now;
+            item.attempts = 0;
+            item.stage = ShutdownStage::RetryPending;
+            item.next_ms = Some(now);
+            item.notified = false;
+            item.progress_unconfirmed = false;
+            decision.record(
+                "shutdown_escalation",
+                &item.pick,
+                json!({"series":item.series,"reason":item.pending_escalation.take()}),
+            );
         }
         if item.stage == ShutdownStage::TerminalFailure && !item.notified {
             item.next_ms = None;
@@ -1046,7 +1204,7 @@ impl<'a> Engine<'a> {
         }
         item.attempts += 1;
         item.next_ms = None;
-        item.stage = if self.config.mode == crate::config::Mode::DryRun {
+        item.stage = if self.config.shutdown_mode() == crate::config::Mode::DryRun {
             ShutdownStage::Simulated
         } else {
             ShutdownStage::DispatchAttempted
@@ -1157,6 +1315,43 @@ impl<'a> Engine<'a> {
     }
 
     fn emit(&mut self, pick: Pick, kind: EffectKind, now: u64, decision: &mut Decision) -> String {
+        if matches!(kind, EffectKind::Notify | EffectKind::Exec) {
+            let critical =
+                matches!(kind, EffectKind::Notify) && pick.severity == Severity::Critical;
+            let lane = if critical {
+                "critical"
+            } else if matches!(kind, EffectKind::Exec) {
+                "exec"
+            } else {
+                "notify"
+            };
+            let budget = &self.config.action_budget;
+            let stamps = self
+                .state
+                .action_runs
+                .entry(format!("{lane}:{}", pick.action))
+                .or_default();
+            let total = if critical {
+                &mut self.state.critical_runs
+            } else {
+                &mut self.state.ordinary_runs
+            };
+            let cutoff = budget.window_secs * 1000;
+            stamps.retain(|stamp| now.saturating_sub(*stamp) < cutoff);
+            total.retain(|stamp| now.saturating_sub(*stamp) < cutoff);
+            if stamps.len() >= budget.max_runs
+                || total.len() >= budget.global_max_runs
+                || stamps
+                    .last()
+                    .is_some_and(|stamp| now.saturating_sub(*stamp) < budget.cooldown_secs * 1000)
+                || (matches!(kind, EffectKind::Exec) && self.state.uncertain_start)
+            {
+                self.suppressed.0 = self.suppressed.0.saturating_add(1);
+                return String::new();
+            }
+            stamps.push(now);
+            total.push(now);
+        }
         let id = self.state.id(now);
         decision.effects.push(Effect {
             id: id.clone(),
@@ -1471,6 +1666,9 @@ impl<'a> Engine<'a> {
             };
             item.stage = result;
             item.last_result = Some(result);
+            if result == ShutdownStage::RequestAccepted {
+                item.accepted_ms = Some(self.last_boot_ms);
+            }
             if matches!(
                 result,
                 ShutdownStage::RequestRejected | ShutdownStage::OutcomeUncertain

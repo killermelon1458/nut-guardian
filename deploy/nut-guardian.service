@@ -1,6 +1,6 @@
 [Unit]
 Description=NUT Guardian UPS monitoring
-After=network.target nut-server.service
+After=network.target nut-server.service dbus.service nut-guardian-broker.socket
 StartLimitIntervalSec=0
 
 [Service]

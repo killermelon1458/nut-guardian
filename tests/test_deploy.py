@@ -3,7 +3,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import socketserver
 import subprocess
@@ -127,7 +126,7 @@ class Integration(unittest.TestCase):
                 healthy = self.wait_status(lambda status: status["power"] == "online")
                 self.assertEqual(healthy["durability"]["durable_generation"], 0)
                 self.assertEqual(notifier.recv(50), b"READY=1")
-                self.assertEqual(notifier.recv(50), b"WATCHDOG=1")
+                self.assertIn(b"WATCHDOG=1", [notifier.recv(128), notifier.recv(128)])
                 started = time.clock_gettime(time.CLOCK_BOOTTIME) * 1000
                 self.server.power = "OB LB"
                 committed = self.wait_status(lambda status: status["phase"] == "shutdown_committed")
@@ -157,6 +156,7 @@ class Integration(unittest.TestCase):
             state["shutdown_execution"]["boot_id"] = "synthetic-older-boot"
             path.write_text(json.dumps(state))
         (self.directory / "run/safety.json").unlink()
+        (self.directory / "run/safety-journal.json").unlink()
         self.server.power = "OL"
         self.start_daemon()
         observed = self.wait_status(lambda status: status["boot_ms"] > committed["boot_ms"] and status["power"] == "online")
@@ -179,6 +179,7 @@ class Integration(unittest.TestCase):
             file.write_text(json.dumps(state))
         safety = self.directory / "run/safety.json"
         safety.unlink()
+        (self.directory / "run/safety-journal.json").unlink()
         _, stop = self.start_daemon()
         self.wait_status(lambda status: status["state"]["workloads"].get("fixture", {}).get("ownership") == "uncertain")
         cli = [BINARY, "--config", self.profile, "--runtime", self.directory / "run"]
@@ -186,30 +187,85 @@ class Integration(unittest.TestCase):
         resolved = self.wait_status(lambda status: status["state"]["workloads"]["fixture"]["ownership"] == "unowned")
         self.assertIsNotNone(resolved["state"]["workloads"]["fixture"]["locked_ms"])
         stop()
-        for path in [*files, safety]:
+        for path in [*files, safety, self.directory / "run/safety-journal.json"]:
             path.unlink()
         self.start_daemon()
-        lost = self.wait_status(lambda status: status["state"]["uncertain_start"])
+        lost = self.wait_status(lambda status: status["boot_ms"] > resolved["boot_ms"]
+                                and status["state"]["uncertain_start"]
+                                and not status["state"]["workloads"])
         self.assertEqual(lost["mode"], "dry_run")
         self.assertFalse(lost["state"]["workloads"])
         subprocess.run([*cli, "acknowledge-state-loss"], check=True)
         acknowledged = self.wait_status(lambda status: not status["state"]["uncertain_start"])
         self.assertFalse(acknowledged["state"]["workloads"])
 
-    def test_rejected_service_profile_falls_back_without_using_its_actions(self):
+    def test_invalid_service_profile_fails_visibly_even_with_old_fallback(self):
         safe = self.directory / "safe.toml"
         safe.write_text(self.profile.read_text())
         self.profile.write_text('mode = "invalid"\n')
-        proc=subprocess.Popen([BINARY, "--config", self.profile, "--fallback-config", safe,
+        result=subprocess.run([BINARY, "--config", self.profile, "--fallback-config", safe,
             "--state", self.directory / "state", "--runtime", self.directory / "run",
-            "--logs", self.directory / "logs", "run-service", "user"],stdout=subprocess.DEVNULL)
-        def stop():
-            proc.terminate()
-            proc.wait(timeout=5)
-        self.addCleanup(stop)
-        status=self.wait_status(lambda status: status["communication_healthy"])
-        self.assertTrue(status["profile_fallback"])
-        self.assertEqual(status["mode"],"dry_run")
+            "--logs", self.directory / "logs", "run-service", "user"],capture_output=True,text=True,timeout=3)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("operator profile rejected",result.stderr)
+        self.assertFalse((self.directory / "run/status.json").exists())
+
+    def test_unavailable_host_protection_keeps_requested_policy_and_notification(self):
+        alarm=self.directory/"alert"
+        self.profile.write_text(self.profile.read_text().replace("arm = false",
+            'arm = true\nfailure_notify = ["mock_notice"]') +
+            '\n[capabilities]\nhost_shutdown = "live"\nnotifications = "live"\n' +
+            '\n[actions.mock_notice]\nkind = "notify"\nretries = 0\n' +
+            f'command = {{argv = ["/usr/bin/touch","{alarm}"], timeout_ms = 500}}\n')
+        self.start_daemon()
+        self.server.power = "OB LB"
+        status=self.wait_status(lambda state: state["protection"]["host_shutdown_unavailable"]
+            and state["state"]["committed"] and alarm.exists())
+        self.assertTrue(status["communication_healthy"])
+        self.assertFalse(status["profile_fallback"])
+        host=status["capabilities"]["host_shutdown"]
+        self.assertEqual((host["requested"],host["effective"]),("live","disabled"))
+        self.assertEqual(status["capabilities"]["notifications"]["effective"],"live")
+        self.assertFalse(self.server.invalid_commands)
+
+    @unittest.skipUnless(os.environ.get("NUT_GUARDIAN_TEST_SYSTEMD")=="1", "isolated user systemd fixture opt-in")
+    def test_transient_unit_contains_detached_and_double_fork_descendants(self):
+        marker = f"72.{os.getpid()}"
+        script = self.directory / "hook.py"
+        script.write_text("""
+import json,os,signal,sys
+if os.fork()==0:
+    os.setsid()
+    if os.fork()==0:
+        signal.signal(signal.SIGTERM,signal.SIG_IGN)
+        for fd in (0,1,2):
+            with open('/dev/null','r+b') as target: os.dup2(target.fileno(),fd)
+        os.execl('/usr/bin/sleep','sleep',sys.argv[1])
+    os._exit(0)
+os.wait()
+print(json.dumps({'version':1,'outcome':'changed'}),flush=True)
+""")
+        text = self.profile.read_text().replace('actions = ["overloaded"]',
+            'actions = ["overloaded", "test_mitigation"]')
+        self.profile.write_text(text+
+            '\n[capabilities]\nhost_shutdown="disabled"\nmitigation="live"\n' +
+            '\n[actions.test_mitigation]\nkind="mitigate"\nhook="fixture"\n' +
+            '\n[hooks.fixture]\n' + f'workload="test-containment-{os.getpid()}"\n' +
+            f'command={{argv=["/usr/bin/python3","{script}","{marker}"],timeout_ms=1800}}\n')
+        self.server.power="OL OVER"
+        self.start_daemon()
+        result=self.wait_status(lambda status: status["state"]["workloads"] and
+            bool(status["action_failures"].get("test_mitigation")) and
+            list(status["state"]["workloads"].values())[0]["running"] is None)
+        self.assertTrue(result["communication_healthy"])
+        self.assertEqual(list(result["state"]["workloads"].values())[0]["ownership"], "uncertain")
+        unit=f"nut-guardian-action-test-containment-{os.getpid()}.service"
+        journal=subprocess.run(["/usr/bin/journalctl","--user","-u",unit,"--no-pager"],
+            capture_output=True,text=True,check=True).stdout
+        self.assertIn("Killing process",journal)
+        self.assertIn("SIGKILL",journal)
+        self.assertNotEqual(subprocess.run(["/usr/bin/pgrep","-f",f"^sleep {marker}$"],
+            capture_output=True).returncode,0)
 
     def test_installer_top_level_paths_idempotency_and_upgrade_rollback(self):
         placeholder = self.directory / "bin"
@@ -256,29 +312,14 @@ class Integration(unittest.TestCase):
 
 
 class Adapters(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("node"), "Node is optional for evaluating the polkit fixture")
-    def test_polkit_policy_only_accepts_one_identity_operation_and_unit(self):
-        expected = ROOT / "deploy/49-nut-guardian-poweroff.rules.example"
-        script = """
-const fs = require("fs");
-const assert = require("assert");
-let handler;
-global.polkit = { addRule: (rule) => handler = rule, Result: { YES: "permit" } };
-eval(fs.readFileSync(process.argv[1], "utf8"));
-for (const user of ["nut-guardian", "obtuse", "root"]) {
-    for (const id of ["org.freedesktop.systemd1.manage-units", "org.freedesktop.login1.power-off"]) {
-        for (const unit of ["nut-guardian-host-poweroff.service", "other.service"]) {
-            for (const verb of ["start", "stop", "restart", "enable", null]) {
-                const result = handler({id, lookup: (key) => ({unit, verb})[key]}, {user});
-                const allowed = user === "nut-guardian" && id.endsWith("manage-units")
-                    && unit === "nut-guardian-host-poweroff.service" && verb === "start";
-                assert.strictEqual(result, allowed ? "permit" : undefined);
-            }
-        }
-    }
-}
-"""
-        subprocess.run(["node", "-e", script, expected], check=True)
+    def test_trial_uses_a_separate_fixed_socket_and_no_poweroff_executable(self):
+        trial = (ROOT / "deploy/broker/nut-guardian-broker-trial@.service").read_text()
+        socket = (ROOT / "deploy/broker/nut-guardian-broker-trial.socket").read_text()
+        self.assertIn("broker-serve trial", trial)
+        self.assertIn("StandardInput=socket", trial)
+        self.assertNotIn("poweroff", trial)
+        self.assertIn("ListenStream=/run/nut-guardian-broker/trial.sock", socket)
+        self.assertIn("SocketMode=0660", socket)
 
     def test_email_and_push_use_mock_providers(self):
         spec = importlib.util.spec_from_file_location("nut_guardian_notify", ROOT / "tools/notify.py")

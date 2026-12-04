@@ -5,11 +5,10 @@ umask 077
 repo=$(builtin cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null && builtin pwd -P)
 scope=user
 mode=dry_run
-fallback_profile=
 binary="$repo/target/release/nut-guardian"
 profile="$repo/config/example.toml"
 usage() {
-    echo "Usage: $0 [--user|--system] [--binary FILE] [--profile FILE] [--mode dry_run|host_shutdown] [--fallback-profile FILE]"
+    echo "Usage: $0 [--user|--system] [--binary FILE] [--profile FILE] [--mode dry_run|observation|host_shutdown]"
 }
 while (($#)); do
     case "$1" in
@@ -17,7 +16,7 @@ while (($#)); do
         --binary) binary=${2:?missing binary}; shift 2 ;;
         --profile) profile=${2:?missing profile}; shift 2 ;;
         --mode) mode=${2:?missing mode}; shift 2 ;;
-        --fallback-profile) fallback_profile=${2:?missing fallback}; shift 2 ;;
+        --fallback-profile) echo "Automatic profile substitution was removed" >&2; exit 2 ;;
         --help) usage; exit ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -29,11 +28,9 @@ profile=$(readlink -f -- "$profile")
 [[ -x $binary && -f $profile ]] || { echo "Missing release binary or profile" >&2; exit 1; }
 case "$mode" in
     dry_run) validation=--initial ;;
+    observation) validation=--observation ;;
     host_shutdown)
-        [[ $scope == system && -n $fallback_profile ]] ||
-            { echo "Host mode needs the system scope and an explicit dry-run fallback profile" >&2; exit 1; }
-        fallback_profile=$(readlink -f -- "$fallback_profile")
-        "$binary" --config "$fallback_profile" validate --initial
+        [[ $scope == system ]] || { echo "Host mode needs the dedicated system unit" >&2; exit 1; }
         validation=--host-deployment
         ;;
     *) echo "Unsupported deployment mode: $mode" >&2; exit 2 ;;
@@ -81,7 +78,6 @@ flock -n 9 || { echo "Another installer is running" >&2; exit 1; }
 config="$config_dir/guardian.toml"
 installed_binary="$binary_dir/nut-guardian"
 installed_unit="$service_dir/nut-guardian.service"
-installed_fallback="$binary_dir/observation.toml"
 declare -a targets=("$installed_binary" "$installed_unit")
 declare -a inputs=(binary unit) modes=(0755 0644)
 # Install optional adapters and operational references with the same ownership,
@@ -120,12 +116,17 @@ fi
 # under the final identity before replacing the installed executable or unit.
 "${as_service[@]}" "$work/binary" --config "$selected" validate "$validation"
 "${as_service[@]}" "$work/binary" --config "$selected" telemetry >/dev/null
-fallback_source="${fallback_profile:-$selected}"
-if ! "${root[@]}" test -f "$fallback_source"; then
-    echo "Observation fallback profile is absent" >&2
-    exit 1
+if [[ $mode == host_shutdown ]]; then
+    trial=/etc/systemd/system/nut-guardian-broker-trial-client.service
+    # The harmless trial must have completed as the real service identity with
+    # its systemd restrictions. Installation never launches or authorizes it.
+    sudo test -f "$trial"
+    test "$(systemctl show nut-guardian-broker-trial-client.service -p User --value)" = nut-guardian
+    test "$(systemctl show nut-guardian-broker-trial-client.service -p NoNewPrivileges --value)" = yes
+    test "$(systemctl show nut-guardian-broker-trial-client.service -p Result --value)" = success
+    test "$(systemctl show nut-guardian-broker-trial-client.service -p ExecMainExitTimestampMonotonic --value)" -gt 0 ||
+        { echo "Complete the separately approved harmless broker trial first" >&2; exit 1; }
 fi
-"${as_service[@]}" "$work/binary" --config "$fallback_source" validate --initial
 
 backup=$("${root[@]}" mktemp -d "$backup_dir/backup.XXXXXXXX")
 check_target() {
@@ -142,7 +143,6 @@ check_target() {
 }
 for i in "${!targets[@]}"; do check_target "${targets[i]}" "${inputs[i]}"; done
 check_target "$config" guardian.toml
-check_target "$installed_fallback" observation.toml
 check_target "$state_dir/state.json" state.json
 check_target "$state_dir/state.backup.json" state.backup.json
 check_target "$state_dir/initialized" initialized
@@ -173,11 +173,6 @@ rollback() {
             "${root[@]}" rm -f -- "${targets[i]}"
         fi
     done
-    local fallback_permissions=(0600)
-    if [[ $scope == system ]]; then fallback_permissions=(0640 -o root -g nut-guardian); fi
-    if "${root[@]}" test -f "$backup/observation.toml"; then
-        replace "$backup/observation.toml" "$installed_fallback" "${fallback_permissions[@]}"
-    else "${root[@]}" rm -f -- "$installed_fallback"; fi
     # The v1 wire format is backward readable. Keep the most recent runtime
     # safety evidence while also retaining the pre-upgrade copies in the backup.
     "${systemctl_cmd[@]}" daemon-reload || true
@@ -191,8 +186,6 @@ if ! "${root[@]}" test -e "$config"; then
     if [[ $scope == system ]]; then replace "$work/profile" "$config" 0640 -o root -g nut-guardian
     else replace "$work/profile" "$config" 0600; fi
 fi
-if [[ $scope == system ]]; then replace "$fallback_source" "$installed_fallback" 0640 -o root -g nut-guardian
-else replace "$fallback_source" "$installed_fallback" 0600; fi
 for i in "${!targets[@]}"; do replace "$work/${inputs[i]}" "${targets[i]}" "${modes[i]}"; done
 "${as_service[@]}" "$installed_binary" --config "$config" validate "$validation"
 "${as_service[@]}" "$installed_binary" --config "$config" telemetry >/dev/null
@@ -202,8 +195,8 @@ for i in "${!targets[@]}"; do replace "$work/${inputs[i]}" "${targets[i]}" "${mo
 for ((attempt=0; attempt<15; attempt++)); do
     if "${systemctl_cmd[@]}" is-active --quiet nut-guardian.service &&
         status=$("${as_service[@]}" "$installed_binary" --runtime "$runtime_dir" status --json 2>/dev/null) &&
-        [[ $status == *'"communication_healthy":true'* && $status == *'"mode":"'"$mode"'"'* ]] &&
-        [[ $status == *'"profile_fallback":false'* ]]; then
+        [[ $status == *'"communication_healthy":true'* && $status == *'"profile_fallback":false'* ]] &&
+        { [[ $mode != host_shutdown ]] || [[ $status == *'"host_shutdown_unavailable":false'* ]]; }; then
         trap - ERR
         echo "Installed and verified NUT Guardian ($mode, $scope systemd). Backup: $backup"
         exit 0

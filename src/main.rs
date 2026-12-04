@@ -1,5 +1,7 @@
+mod broker;
 mod config;
 mod execute;
+mod health;
 mod logging;
 mod nut;
 mod policy;
@@ -14,9 +16,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 const HELP: &str = "nut-guardian [--config FILE] [--state DIR] [--runtime DIR] [--logs DIR] COMMAND
-Commands: validate [--initial|--host-deployment], run, run-service SCOPE, status [--json], telemetry, capabilities,
+Commands: validate [--initial|--observation|--host-deployment], run, run-service SCOPE, status [--json], telemetry, capabilities,
           reset-lockout WORKLOAD, reset-latch RULE, reconcile-ownership WORKLOAD,
-          acknowledge-state-loss, notify-test ACTION,
+          acknowledge-state-loss, retry-shutdown, notify-test ACTION,
           simulate FILE|-, replay FILE|-, version, help";
 
 fn main() -> std::process::ExitCode {
@@ -105,6 +107,12 @@ fn cli() -> Result<(), String> {
                 status["communication_healthy"],
                 status["status_age_ms"]
             );
+            if let Some(protection) = status.get("protection") {
+                println!("Protection {protection}");
+            }
+            if let Some(capabilities) = status.get("capabilities") {
+                println!("Capabilities {capabilities}");
+            }
             if let Some(ms) = status["shutdown_countdown_ms"].as_u64() {
                 println!("Shutdown countdown at last sample: {ms} ms");
             }
@@ -143,14 +151,34 @@ fn cli() -> Result<(), String> {
         let (profile, problem) = runtime::service_config(&config, &fallback, scope)?;
         return runtime::run_with_warning(Arc::new(profile), &paths, problem);
     }
+    if command == "broker-serve" {
+        return match operand.as_deref() {
+            Some("host") => broker::serve(false),
+            Some("trial") => broker::serve(true),
+            _ => Err("expected broker role".into()),
+        };
+    }
+    if command == "broker-trial" {
+        require_none()?;
+        for operation in [
+            broker::Operation::Probe,
+            broker::Operation::Request,
+            broker::Operation::Request,
+        ] {
+            broker::request(operation, 2500, true).map_err(|(error, _)| error.to_owned())?;
+        }
+        println!("Harmless broker authenticated the main process and acknowledged both requests.");
+        return Ok(());
+    }
     let config = config::load(&config)?;
     match command.as_str() {
         "validate" => {
             match operand.as_deref() {
                 Some("--initial") => runtime::dry_only(&config)?,
+                Some("--observation") => runtime::observation_only(&config)?,
                 Some("--host-deployment") => execute::validate_host_deployment(&config)?,
                 None => {}
-                _ => return Err("expected --initial or --host-deployment".into()),
+                _ => return Err("expected --initial, --observation, or --host-deployment".into()),
             }
             println!("Configuration valid ({:?})", config.mode);
         }
@@ -189,6 +217,10 @@ fn cli() -> Result<(), String> {
             },
             &operand.ok_or("expected identifier")?,
         )?,
+        "retry-shutdown" => {
+            require_none()?;
+            runtime::reset(&paths, "shutdown_retry", "confirmed")?;
+        }
         "acknowledge-state-loss" => {
             require_none()?;
             runtime::reset(&paths, "state_uncertainty", "confirmed")?;

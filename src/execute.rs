@@ -1,4 +1,4 @@
-use crate::config::{Action, Command, Config, HookFailure, Mode, Severity};
+use crate::config::{Action, Command, Config, Execution, HookFailure, Mode, Severity};
 use crate::nut::Client;
 use crate::policy::{Effect, EffectKind, Outcome, Pick, Receipt};
 use nix::fcntl::{fcntl, FcntlArg, OFlag};
@@ -7,7 +7,10 @@ use nix::unistd::{getegid, geteuid, Pid};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs::{self, OpenOptions};
+#[cfg(test)]
+#[allow(unused_imports)] // Preserved child audit modules import this through super.
+use std::fs;
+use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -30,6 +33,7 @@ type HookLocks = BTreeMap<String, Mutex<()>>;
 
 pub struct Workers {
     side: SyncSender<Job>,
+    urgent: SyncSender<Job>,
     commands: SyncSender<Job>,
     hooks: HookPool,
     shutdown: SyncSender<Job>,
@@ -64,6 +68,7 @@ impl Workers {
             )
         };
         let side = make("notifications", 16, None)?;
+        let urgent = make("critical-alerts", 8, None)?;
         let commands = make("commands", 8, None)?;
         let hooks = HookPool::new(
             config.clone(),
@@ -94,6 +99,7 @@ impl Workers {
         let alarm = make("alarm", 2, None)?;
         Ok(Self {
             side,
+            urgent,
             commands,
             hooks,
             shutdown,
@@ -113,6 +119,7 @@ impl Workers {
             EffectKind::Shutdown { .. } => &self.shutdown,
             EffectKind::Preparation { .. } => &self.preparation,
             EffectKind::Beeper(_) => &self.alarm,
+            EffectKind::Notify if job.effect.pick.severity == Severity::Critical => &self.urgent,
             _ => &self.side,
         };
         sender.try_send(job).map_err(|err| {
@@ -150,7 +157,8 @@ impl HookPool {
         if config.hooks.is_empty() {
             return Ok(pool);
         }
-        for index in 0..config.hook_workers {
+        for index in 0..=config.hook_workers {
+            let reserve = index == config.hook_workers;
             let queue = queue.clone();
             let config = config.clone();
             let results = results.clone();
@@ -161,6 +169,7 @@ impl HookPool {
                 .stack_size(256 * 1024)
                 .spawn(move || {
                     let (state, ready) = &*queue;
+                    let mut protective_streak = 0_u8;
                     loop {
                         let (name, job) = {
                             let mut state = state.lock().unwrap();
@@ -168,12 +177,52 @@ impl HookPool {
                                 if state.closed {
                                     return;
                                 }
-                                if let Some(index) = state
-                                    .waiting
-                                    .iter()
-                                    .position(|(name, _)| !state.running.contains(name))
-                                {
+                                let protective_job = |(name, job): &(String, Job)| {
+                                    !state.running.contains(name)
+                                        && matches!(
+                                            job.effect.kind,
+                                            EffectKind::Hook {
+                                                recovery: false,
+                                                ..
+                                            }
+                                        )
+                                };
+                                let next_protective = state.waiting.iter().position(protective_job);
+                                let next_recovery = || {
+                                    state.waiting.iter().position(|(name, job)| {
+                                        matches!(
+                                            job.effect.kind,
+                                            EffectKind::Hook { recovery: true, .. }
+                                        ) && !state.running.contains(name)
+                                            && !state.waiting.iter().any(|(other, waiting)| {
+                                                other == name
+                                                    && matches!(
+                                                        waiting.effect.kind,
+                                                        EffectKind::Hook {
+                                                            recovery: false,
+                                                            ..
+                                                        }
+                                                    )
+                                            })
+                                    })
+                                };
+                                let selected = if reserve {
+                                    next_protective
+                                } else if protective_streak >= 4 {
+                                    next_recovery().or(next_protective)
+                                } else {
+                                    next_protective.or_else(next_recovery)
+                                };
+                                if let Some(index) = selected {
                                     let pair = state.waiting.remove(index).unwrap();
+                                    if matches!(
+                                        pair.1.effect.kind,
+                                        EffectKind::Hook { recovery: true, .. }
+                                    ) {
+                                        protective_streak = 0;
+                                    } else {
+                                        protective_streak = protective_streak.saturating_add(1_u8);
+                                    }
                                     state.running.insert(pair.0.clone());
                                     break pair;
                                 }
@@ -200,7 +249,21 @@ impl HookPool {
         let name = self.config.hooks[hook].workload.clone();
         let (state, ready) = &*self.queue;
         let mut state = state.lock().unwrap();
-        if state.waiting.len() >= 16 {
+        let recovery = matches!(job.effect.kind, EffectKind::Hook { recovery: true, .. });
+        let same_class = state
+            .waiting
+            .iter()
+            .filter(|(_, waiting)| {
+                matches!(waiting.effect.kind, EffectKind::Hook { recovery: true, .. }) == recovery
+            })
+            .count();
+        if same_class >= 16
+            || state.waiting.iter().any(|(queued, waiting)| {
+                queued == &name
+                    && matches!(waiting.effect.kind, EffectKind::Hook { recovery: true, .. })
+                        == recovery
+            })
+        {
             return Err(Box::new(job));
         }
         state.waiting.push_back((name, job));
@@ -232,7 +295,9 @@ fn worker(
         .spawn(move || {
             let mut last_exec: Option<Instant> = None;
             while let Ok(job) = receive.recv() {
-                if config.mode != Mode::DryRun && matches!(job.effect.kind, EffectKind::Exec) {
+                if config.effective_profile().exec == Execution::Live
+                    && matches!(job.effect.kind, EffectKind::Exec)
+                {
                     if let Some(previous) = last_exec {
                         thread::sleep(
                             Duration::from_millis(config.exec_min_interval_ms)
@@ -328,12 +393,22 @@ fn run(config: &Config, job: Job, inhibit: Option<&AtomicBool>, locks: &HookLock
     let single = |outcome, detail| vec![receipt(effect, &effect.id, None, false, outcome, detail)];
     match &effect.kind {
         EffectKind::Notify => {
-            let (outcome, detail) = notification(config, &job);
+            let (outcome, detail) = match config.notification_mode(&effect.pick.action) {
+                Execution::Disabled => (Outcome::Failed, "notification channel disabled"),
+                Execution::Simulated => (Outcome::Simulated, "notification simulated"),
+                Execution::Live => notification(config, &job),
+            };
             single(outcome, detail)
         }
         EffectKind::Exec => {
-            if config.mode == Mode::DryRun {
-                return single(Outcome::Simulated, "external command dry run");
+            match config.effective_profile().exec {
+                Execution::Disabled => {
+                    return single(Outcome::Failed, "external commands disabled")
+                }
+                Execution::Simulated => {
+                    return single(Outcome::Simulated, "external command simulated")
+                }
+                Execution::Live => {}
             }
             if let Action::Exec { command } = &config.actions[&effect.pick.action] {
                 let (outcome, detail) = execute(
@@ -361,8 +436,14 @@ fn run(config: &Config, job: Job, inhibit: Option<&AtomicBool>, locks: &HookLock
         )],
         EffectKind::Preparation { .. } => unreachable!("preparation is dispatched per hook group"),
         EffectKind::Beeper(action) => {
-            if config.mode == Mode::DryRun {
-                return single(Outcome::Simulated, "beeper command dry run");
+            match config.effective_profile().beeper {
+                Execution::Disabled => {
+                    return single(Outcome::Failed, "beeper management disabled")
+                }
+                Execution::Simulated => {
+                    return single(Outcome::Simulated, "beeper command simulated")
+                }
+                Execution::Live => {}
             }
             if !config.alarm.enabled
                 || (*action == crate::nut::Beeper::Disable && !config.alarm.allow_disable)
@@ -403,6 +484,31 @@ fn run(config: &Config, job: Job, inhibit: Option<&AtomicBool>, locks: &HookLock
             }
         }
         EffectKind::Shutdown { .. } => unreachable!("shutdown is in the dedicated dispatch path"),
+    }
+}
+
+pub fn beeper_preflight(config: &Config) -> Result<(), String> {
+    let file = config
+        .alarm
+        .credentials
+        .as_ref()
+        .ok_or("beeper credentials absent")?;
+    credentials(file).map_err(|_| "beeper credentials unavailable or unsafe")?;
+    let mut client = Client::new(
+        config.server,
+        config.ups.clone(),
+        Duration::from_millis(config.timeout_ms),
+    );
+    let commands = client
+        .capabilities()
+        .map_err(|_| "cannot inspect NUT beeper commands")?;
+    if ["beeper.enable", "beeper.mute", "beeper.disable"]
+        .iter()
+        .any(|command| commands.contains(*command))
+    {
+        Ok(())
+    } else {
+        Err("UPS reports no supported beeper capability".into())
     }
 }
 
@@ -466,14 +572,115 @@ impl HookControl<'_> {
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(5)),
             }
         };
-        execute(
+        let payload = context(config, job, id, Some(deadline));
+        if cfg!(test) && config.capabilities.is_none() {
+            return execute(
+                &definition.command,
+                &payload,
+                true,
+                Some(deadline),
+                self.inhibit,
+            );
+        }
+        contained(
             &definition.command,
-            &context(config, job, id, Some(deadline)),
+            &definition.workload,
+            &payload,
             true,
-            Some(deadline),
+            deadline,
             self.inhibit,
         )
     }
+}
+
+pub fn containment_available() -> bool {
+    let runtime = format!("/run/user/{}/bus", geteuid().as_raw());
+    std::path::Path::new(&runtime).exists()
+        && std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").is_file()
+        && std::path::Path::new("/usr/bin/systemd-run").is_file()
+}
+
+fn contained(
+    command: &Command,
+    name: &str,
+    payload: &Value,
+    hook: bool,
+    deadline: u64,
+    inhibit: Option<&AtomicBool>,
+) -> (Outcome, &'static str) {
+    if !containment_available() {
+        return (
+            Outcome::Failed,
+            "systemd user cgroup containment unavailable",
+        );
+    }
+    if command.uid.is_some_and(|uid| uid != geteuid().as_raw())
+        || command.gid.is_some_and(|gid| gid != getegid().as_raw())
+    {
+        return (
+            Outcome::Failed,
+            "contained action identity differs from service identity",
+        );
+    }
+    let runtime = format!("/run/user/{}", geteuid().as_raw());
+    let unit = format!("nut-guardian-action-{name}.service");
+    let remaining = deadline.saturating_sub(crate::runtime::clock().boot_ms);
+    if remaining == 0 {
+        return (Outcome::Failed, "contained action deadline reached");
+    }
+    let environment = BTreeMap::from([
+        ("XDG_RUNTIME_DIR".into(), runtime.clone()),
+        (
+            "DBUS_SESSION_BUS_ADDRESS".into(),
+            format!("unix:path={runtime}/bus"),
+        ),
+    ]);
+    let mut launch=Command {argv:vec!["/usr/bin/systemd-run".into(),"--user".into(),"--quiet".into(),
+            "--collect".into(),
+        "--wait".into(),"--pipe".into(),format!("--unit={unit}"),
+        "--property=KillMode=control-group".into(),"--property=TimeoutStopSec=200ms".into(),
+        "--property=TasksMax=32".into(),"--property=MemoryMax=64M".into(),
+        "--property=RestrictNamespaces=yes".into(),"--property=ProtectControlGroups=yes".into(),
+        "--property=ProtectSystem=strict".into(),"--property=ProtectHome=read-only".into(),
+        format!("--property=InaccessiblePaths=-{runtime}/bus -{runtime}/systemd/private -{runtime}/nut-guardian -/run/nut-guardian -/var/lib/nut-guardian -/run/nut-guardian-broker"),
+        format!("--property=RuntimeMaxSec={remaining}ms")],
+        timeout_ms:remaining,cwd:None,env:environment.clone(),uid:None,gid:None};
+    if let Some(cwd) = &command.cwd {
+        launch
+            .argv
+            .push(format!("--working-directory={}", cwd.display()));
+    }
+    for (key, value) in &command.env {
+        launch.argv.push(format!("--setenv={key}={value}"));
+    }
+    launch.argv.push("--".into());
+    launch.argv.extend(command.argv.iter().cloned());
+    let result = execute(&launch, payload, hook, Some(deadline), inhibit);
+    let stop = Command {
+        argv: vec![
+            "/usr/bin/systemctl".into(),
+            "--user".into(),
+            "stop".into(),
+            unit,
+        ],
+        timeout_ms: 1000,
+        cwd: None,
+        env: environment,
+        uid: None,
+        gid: None,
+    };
+    let cleanup = execute(&stop, &Value::Null, false, None, None).0;
+    if cleanup != Outcome::Changed {
+        // A waited, successful transient unit may already have been collected.
+        // On failure or cancellation, a missing stop acknowledgment is uncertain.
+        if !matches!(result.0, Outcome::Changed | Outcome::Noop) {
+            return (
+                Outcome::Uncertain,
+                "systemd may still own the workload unit; no concurrent start permitted",
+            );
+        }
+    }
+    result
 }
 
 fn run_hook(
@@ -485,10 +692,19 @@ fn run_hook(
     control: HookControl<'_>,
 ) -> Receipt {
     let definition = &config.hooks[hook];
-    let (outcome, detail) = if config.mode == Mode::DryRun {
-        (Outcome::Simulated, "hook dry run")
-    } else {
-        control.execute(config, job, definition, id)
+    let profile = config.effective_profile();
+    let mode = match job.effect.kind {
+        EffectKind::Preparation { .. } => profile.preparation,
+        _ if recovery => profile.recovery,
+        _ => profile.mitigation,
+    };
+    let (outcome, detail) = match mode {
+        Execution::Disabled => (
+            Outcome::Failed,
+            "hook capability disabled; production hooks require explicit contained opt-in",
+        ),
+        Execution::Simulated => (Outcome::Simulated, "hook simulated"),
+        Execution::Live => control.execute(config, job, definition, id),
     };
     receipt(
         &job.effect,
@@ -652,9 +868,31 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
     .replace("{snapshot}", &serialized);
     payload["message"] = json!(message.chars().take(8000).collect::<String>());
     for attempt in 0..=*retries {
-        let result = execute(command, &payload, false, None, None);
+        let result = if config.effective_profile().host_shutdown == Execution::Live
+            && crate::broker::dedicated_uid() == Some(geteuid().as_raw())
+        {
+            contained(
+                command,
+                &format!("notify-{}", job.effect.pick.action),
+                &payload,
+                false,
+                crate::runtime::clock()
+                    .boot_ms
+                    .saturating_add(command.timeout_ms),
+                None,
+            )
+        } else {
+            execute(command, &payload, false, None, None)
+        };
         if result.0 == Outcome::Changed || attempt == *retries {
-            return result;
+            return if result.0 == Outcome::Changed {
+                (
+                    Outcome::Changed,
+                    "notification adapter acknowledged submission; downstream delivery unverified",
+                )
+            } else {
+                result
+            };
         }
         thread::sleep(Duration::from_secs(1 << attempt));
     }
@@ -662,19 +900,30 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
 }
 
 pub fn shutdown(config: &Config, effect: Effect) -> Receipt {
-    shutdown_with(config, effect, validate_live_paths, |command| {
-        execute(command, &Value::Null, false, None, None).0
-    })
+    shutdown_with(
+        config,
+        effect,
+        validate_live_paths,
+        || match crate::broker::request(
+            crate::broker::Operation::Request,
+            config.shutdown.request_timeout_ms,
+            false,
+        ) {
+            Ok(()) => Outcome::Changed,
+            Err((_, true)) => Outcome::Uncertain,
+            Err((_, false)) => Outcome::Failed,
+        },
+    )
 }
 
 fn shutdown_with(
     config: &Config,
     effect: Effect,
     authorize: impl FnOnce(&Config) -> Result<(), &'static str>,
-    submit: impl FnOnce(&Command) -> Outcome,
+    submit: impl FnOnce() -> Outcome,
 ) -> Receipt {
     let emergency = matches!(effect.kind, EffectKind::Shutdown { emergency: true });
-    if config.mode == Mode::DryRun {
+    if config.effective_profile().host_shutdown == Execution::Simulated {
         return receipt(
             &effect,
             &effect.id,
@@ -688,7 +937,7 @@ fn shutdown_with(
             },
         );
     }
-    if !config.shutdown.arm {
+    if config.effective_profile().host_shutdown != Execution::Live {
         return receipt(
             &effect,
             &effect.id,
@@ -701,35 +950,13 @@ fn shutdown_with(
     if let Err(detail) = authorize(config) {
         return receipt(&effect, &effect.id, None, false, Outcome::Failed, detail);
     }
-    let command = Command {
-        argv: broker_argv(),
-        timeout_ms: config.shutdown.request_timeout_ms,
-        cwd: None,
-        env: Default::default(),
-        uid: None,
-        gid: None,
-    };
-    let outcome = submit(&command);
+    let outcome = submit();
     let detail = match outcome {
         Outcome::Changed => "host shutdown broker accepted the request",
         Outcome::Uncertain => "host shutdown broker response was uncertain",
         _ => "host shutdown broker rejected the request or permission was denied",
     };
     receipt(&effect, &effect.id, None, false, outcome, detail)
-}
-
-const BROKER_UNIT: &str = "nut-guardian-host-poweroff.service";
-fn broker_argv() -> Vec<String> {
-    [
-        "/usr/bin/systemctl",
-        "--system",
-        "--no-ask-password",
-        "start",
-        BROKER_UNIT,
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
 }
 
 fn set_nonblocking(handle: i32) -> io::Result<()> {
@@ -896,74 +1123,22 @@ pub fn test_notification(config: &Config, action: String) -> Result<(), String> 
 }
 
 pub fn validate_live_paths(config: &Config) -> Result<(), &'static str> {
-    if config.mode == Mode::DryRun || !config.shutdown.arm {
-        return Ok(());
-    }
-    if config.mode != Mode::HostShutdown {
+    if config.mode == Mode::NutManaged && config.shutdown.arm {
         return Err("NUT-managed broker is unavailable");
     }
-    let service_uid = nix::unistd::User::from_name("nut-guardian")
-        .ok()
-        .flatten()
-        .map(|user| user.uid);
-    if service_uid != Some(geteuid()) {
-        return Err("host broker requires the dedicated nut-guardian account");
+    if config.effective_profile().host_shutdown != Execution::Live {
+        return Ok(());
     }
-    for path in [
-        "/etc/systemd/system/nut-guardian-host-poweroff.service",
-        "/etc/polkit-1/rules.d/49-nut-guardian-poweroff.rules",
-    ] {
-        let meta = fs::symlink_metadata(path)
-            .map_err(|_| "host shutdown broker authorization is absent")?;
-        if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o022 != 0 {
-            return Err("host shutdown broker authorization must be root controlled");
-        }
-    }
-    Ok(())
+    crate::broker::authorization_present()
 }
 
+// Installer-side structural check. The daemon will verify through the real
+// socket using its systemd main PID; a staged process cannot impersonate it.
 pub fn validate_host_deployment(config: &Config) -> Result<(), String> {
-    if config.mode != Mode::HostShutdown || !config.shutdown.arm || config.alarm.enabled {
-        return Err("host deployment requires armed host_shutdown and unmanaged beeper".into());
+    if config.effective_profile().host_shutdown != Execution::Live {
+        return Err("host deployment requires explicitly armed host shutdown".into());
     }
     validate_live_paths(config)?;
-    let own_stat = fs::read_to_string("/proc/self/stat").map_err(|error| error.to_string())?;
-    let identity_start = own_stat
-        .rsplit_once(')')
-        .and_then(|(_, tail)| tail.split_ascii_whitespace().nth(19))
-        .ok_or("cannot establish process identity for authorization check")?;
-    let process = format!(
-        "{},{},{}",
-        std::process::id(),
-        identity_start,
-        geteuid().as_raw()
-    );
-    let command = Command {
-        argv: [
-            "/usr/bin/pkcheck",
-            "--action-id",
-            "org.freedesktop.systemd1.manage-units",
-            "--process",
-            &process,
-            "--detail",
-            "unit",
-            BROKER_UNIT,
-            "--detail",
-            "verb",
-            "start",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect(),
-        timeout_ms: 1500,
-        cwd: None,
-        env: Default::default(),
-        uid: None,
-        gid: None,
-    };
-    if execute(&command, &Value::Null, false, None, None).0 != Outcome::Changed {
-        return Err("host broker did not grant noninteractive authorization".into());
-    }
     Ok(())
 }
 
@@ -1119,7 +1294,7 @@ mod remediation_tests {
                 &config,
                 shutdown_effect(),
                 |_| panic!("authorization in dry run"),
-                |_| panic!("dispatch in dry run")
+                || panic!("dispatch in dry run")
             )
             .outcome,
             Outcome::Simulated
@@ -1130,28 +1305,10 @@ mod remediation_tests {
             &config,
             shutdown_effect(),
             |_| Err("mock permission denied"),
-            |_| panic!("dispatch after denial"),
+            || panic!("dispatch after denial"),
         );
         assert_eq!(rejected.outcome, Outcome::Failed);
-        let accepted = shutdown_with(
-            &config,
-            shutdown_effect(),
-            |_| Ok(()),
-            |command| {
-                assert_eq!(
-                    command.argv,
-                    [
-                        "/usr/bin/systemctl",
-                        "--system",
-                        "--no-ask-password",
-                        "start",
-                        "nut-guardian-host-poweroff.service"
-                    ]
-                );
-                assert_eq!(command.timeout_ms, config.shutdown.request_timeout_ms);
-                Outcome::Changed
-            },
-        );
+        let accepted = shutdown_with(&config, shutdown_effect(), |_| Ok(()), || Outcome::Changed);
         assert_eq!(accepted.outcome, Outcome::Changed);
         assert!(accepted.detail.contains("accepted"));
     }

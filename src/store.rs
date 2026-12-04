@@ -13,7 +13,7 @@ type Write = (u64, Arc<[u8]>);
 
 #[derive(Default)]
 struct Mailbox {
-    next: Mutex<Option<Write>>,
+    next: Mutex<(u64, Option<Write>)>,
     ready: Condvar,
 }
 
@@ -21,6 +21,7 @@ pub struct Store {
     mailbox: Arc<Mailbox>,
     written: Arc<AtomicU64>,
     pub errors: mpsc::Receiver<String>,
+    initial: Option<mpsc::Receiver<io::Result<Initial>>>,
 }
 
 pub struct Initial {
@@ -76,7 +77,7 @@ impl Store {
     pub fn start(root: PathBuf) -> io::Result<(Option<Self>, Initial)> {
         let mailbox = Arc::new(Mailbox::default());
         let written = Arc::new(AtomicU64::new(0));
-        let (init_send, init_receive) = mpsc::sync_channel(0);
+        let (init_send, init_receive) = mpsc::sync_channel(1);
         let (report, errors) = mpsc::sync_channel(4);
         let thread_mail = mailbox.clone();
         let thread_written = written.clone();
@@ -84,31 +85,37 @@ impl Store {
             .name("safety-state".into())
             .stack_size(256 * 1024)
             .spawn(move || {
-                let lease = create_private(&root).and_then(|()| lock(&root.join("daemon.lock")));
-                let initial = match &lease {
-                    Ok(_) => Ok(read_durable(&root)),
-                    Err(error) if error.raw_os_error() == Some(nix::libc::EAGAIN) => {
-                        Err(io::Error::new(
-                            io::ErrorKind::AlreadyExists,
-                            "state directory already in use",
-                        ))
+                let mut delay = 1;
+                let _lease = loop {
+                    match create_private(&root).and_then(|()| lock(&root.join("daemon.lock"))) {
+                        Ok(lease) => break lease,
+                        Err(error) if error.raw_os_error() == Some(nix::libc::EAGAIN) => {
+                            let _ = init_send.send(Err(io::Error::new(
+                                io::ErrorKind::AlreadyExists,
+                                "state directory already in use",
+                            )));
+                            return;
+                        }
+                        Err(error) => {
+                            let _ =
+                                report.try_send(format!("durable storage inaccessible: {error}"));
+                            thread::sleep(Duration::from_secs(delay));
+                            delay = (delay * 2).min(30);
+                        }
                     }
-                    Err(error) => Ok(Initial {
-                        state: None,
-                        problem: Some(format!("state storage inaccessible: {error}")),
-                        established: true,
-                    }),
                 };
-                if init_send.send(initial).is_err() || lease.is_err() {
+                if init_send.send(Ok(read_durable(&root))).is_err()
+                    && Arc::strong_count(&thread_mail) == 1
+                {
                     return;
                 }
                 let mut initialized = root.join("initialized").exists();
                 loop {
                     let mut pending = thread_mail.next.lock().unwrap();
-                    while pending.is_none() {
+                    while pending.1.is_none() {
                         pending = thread_mail.ready.wait(pending).unwrap();
                     }
-                    let (generation, data) = pending.take().unwrap();
+                    let (generation, data) = pending.1.take().unwrap();
                     drop(pending);
                     let result = (|| {
                         if !initialized {
@@ -126,36 +133,58 @@ impl Store {
                             let _ = report.try_send(error.to_string());
                             thread::sleep(Duration::from_secs(1));
                             let mut pending = thread_mail.next.lock().unwrap();
-                            if pending.is_none() {
-                                *pending = Some((generation, data));
+                            if pending.1.is_none() {
+                                pending.1 = Some((generation, data));
                             }
                         }
                     }
                 }
             })?;
-        match init_receive.recv_timeout(Duration::from_millis(300)) {
-            Ok(Ok(initial)) => Ok((
-                Some(Self {
-                    mailbox,
-                    written,
-                    errors,
-                }),
-                initial,
-            )),
-            Ok(Err(error)) => Err(error),
-            Err(_) => Ok((
-                None,
+        let (initial, later) = match init_receive.recv_timeout(Duration::from_millis(300)) {
+            Ok(result) => (result?, None),
+            Err(_) => (
                 Initial {
                     state: None,
-                    problem: Some("state storage did not answer startup probe".into()),
+                    problem: Some("state startup probe pending; retry is active".into()),
                     established: true,
                 },
-            )),
+                Some(init_receive),
+            ),
+        };
+        Ok((
+            Some(Self {
+                mailbox,
+                written,
+                errors,
+                initial: later,
+            }),
+            initial,
+        ))
+    }
+
+    pub fn awaiting_initial(&self) -> bool {
+        self.initial.is_some()
+    }
+
+    pub fn late_initial(&mut self) -> Option<Initial> {
+        let result = self.initial.as_ref()?.try_recv().ok()?;
+        self.initial = None;
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => Some(Initial {
+                state: None,
+                problem: Some(error.to_string()),
+                established: true,
+            }),
         }
     }
 
     pub fn submit(&self, generation: u64, data: Arc<[u8]>) {
-        *self.mailbox.next.lock().unwrap() = Some((generation, data));
+        let mut mailbox = self.mailbox.next.lock().unwrap();
+        if generation <= mailbox.0 {
+            return;
+        }
+        *mailbox = (generation, Some((generation, data)));
         self.mailbox.ready.notify_one();
     }
 
@@ -196,5 +225,41 @@ mod tests {
         let lost = read_durable(&root);
         assert!(lost.state.is_none() && lost.established && lost.problem.is_some());
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn inaccessible_startup_retries_and_accepts_later_durable_writes() {
+        let parent =
+            std::env::temp_dir().join(format!("guardian-store-reopen-{}", std::process::id()));
+        create_private(&parent).unwrap();
+        let root = parent.join("state");
+        std::fs::write(&root, "directory temporarily unavailable").unwrap();
+        let (store, initial) = Store::start(root.clone()).unwrap();
+        assert!(initial.problem.is_some());
+        let mut store = store.unwrap();
+        assert!(store.awaiting_initial());
+        std::fs::remove_file(&root).unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < until && store.late_initial().is_none() {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!store.awaiting_initial());
+        let mut state = State::new("test-boot".into());
+        state.generation = 3;
+        let data = Arc::from(serde_json::to_vec(&state).unwrap());
+        store.submit(3, data);
+        store.submit(2, Arc::from(b"older".as_slice()));
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < until && !store.acknowledged(3) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(store.acknowledged(3));
+        assert_eq!(checked(&root.join("state.json")).unwrap().generation, 3);
+        std::fs::remove_dir_all(parent).unwrap();
     }
 }

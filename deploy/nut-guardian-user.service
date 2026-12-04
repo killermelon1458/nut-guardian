@@ -5,7 +5,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStart=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml --fallback-config %h/.local/libexec/nut-guardian/observation.toml --state %h/.local/state/nut-guardian --runtime %t/nut-guardian --logs %h/logs/nut_guardian run-service user
+ExecStart=%h/.local/libexec/nut-guardian/nut-guardian --config %h/.config/nut-guardian/guardian.toml --state %h/.local/state/nut-guardian --runtime %t/nut-guardian --logs %h/logs/nut_guardian run-service user
 Restart=on-failure
 RestartSec=3s
 WatchdogSec=20s

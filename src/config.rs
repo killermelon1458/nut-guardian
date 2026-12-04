@@ -266,6 +266,9 @@ pub struct Shutdown {
     pub request_timeout_ms: u64,
     pub unknown_power_shutdown_secs: Option<u64>,
     pub failure_notify: Vec<String>,
+    pub escalation_series: u8,
+    pub escalation_backoff_secs: u64,
+    pub accepted_watch_secs: u64,
 }
 impl Default for Shutdown {
     fn default() -> Self {
@@ -279,6 +282,9 @@ impl Default for Shutdown {
             request_timeout_ms: 3000,
             unknown_power_shutdown_secs: None,
             failure_notify: vec![],
+            escalation_series: 3,
+            escalation_backoff_secs: 30,
+            accepted_watch_secs: 600,
         }
     }
 }
@@ -377,6 +383,71 @@ impl Default for Logging {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Execution {
+    #[default]
+    Disabled,
+    Simulated,
+    Live,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Capabilities {
+    pub telemetry: bool,
+    pub logging: bool,
+    pub pushover: Execution,
+    pub email: Execution,
+    pub notifications: Execution,
+    pub exec: Execution,
+    pub mitigation: Execution,
+    pub recovery: Execution,
+    pub preparation: Execution,
+    pub beeper: Execution,
+    pub host_shutdown: Execution,
+    pub ups_output: Execution,
+}
+
+impl Default for Capabilities {
+    fn default() -> Self {
+        Self {
+            telemetry: true,
+            logging: true,
+            pushover: Execution::Disabled,
+            email: Execution::Disabled,
+            notifications: Execution::Disabled,
+            exec: Execution::Disabled,
+            mitigation: Execution::Disabled,
+            recovery: Execution::Disabled,
+            preparation: Execution::Disabled,
+            beeper: Execution::Disabled,
+            host_shutdown: Execution::Simulated,
+            ups_output: Execution::Disabled,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ActionBudget {
+    pub cooldown_secs: u64,
+    pub window_secs: u64,
+    pub max_runs: usize,
+    pub global_max_runs: usize,
+}
+
+impl Default for ActionBudget {
+    fn default() -> Self {
+        Self {
+            cooldown_secs: 60,
+            window_secs: 3600,
+            max_runs: 12,
+            global_max_runs: 60,
+        }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -393,6 +464,9 @@ pub struct Config {
     pub exec_min_interval_ms: u64,
     #[serde(default)]
     pub mode: Mode,
+    pub capabilities: Option<Capabilities>,
+    #[serde(default)]
+    pub action_budget: ActionBudget,
     #[serde(default)]
     pub shutdown: Shutdown,
     #[serde(default)]
@@ -445,6 +519,81 @@ pub fn load(path: &Path) -> Result<Config, String> {
 }
 
 impl Config {
+    pub fn effective_profile(&self) -> Capabilities {
+        use Execution::{Disabled, Live, Simulated};
+        if let Some(explicit) = &self.capabilities {
+            return explicit.clone();
+        }
+        // Legacy profiles preserve ordinary dry-run notification behavior only
+        // where a rule actually configured a delivery. Old live hooks require migration.
+        let mut profile = Capabilities {
+            host_shutdown: match self.mode {
+                Mode::DryRun => Simulated,
+                _ if self.shutdown.arm => Live,
+                _ => Disabled,
+            },
+            ..Capabilities::default()
+        };
+        if self
+            .actions
+            .values()
+            .any(|action| matches!(action, Action::Notify { .. }))
+        {
+            profile.notifications = Live;
+            profile.pushover = Live;
+            profile.email = Live;
+        }
+        let legacy = if self.mode == Mode::DryRun {
+            Simulated
+        } else if cfg!(test) {
+            Live
+        } else {
+            Disabled
+        };
+        profile.exec = legacy;
+        profile.mitigation = legacy;
+        profile.recovery = legacy;
+        profile.preparation = legacy;
+        profile.beeper = if !self.alarm.enabled {
+            Disabled
+        } else {
+            legacy
+        };
+        profile
+    }
+
+    pub fn shutdown_mode(&self) -> Mode {
+        if let Some(profile) = &self.capabilities {
+            if profile.host_shutdown == Execution::Simulated {
+                Mode::DryRun
+            } else {
+                Mode::HostShutdown
+            }
+        } else {
+            self.mode
+        }
+    }
+
+    pub fn notification_mode(&self, id: &str) -> Execution {
+        let profile = self.effective_profile();
+        match self.actions.get(id) {
+            Some(Action::Notify { command, .. })
+                if command.argv.first().is_some_and(|arg| {
+                    Path::new(arg)
+                        .file_name()
+                        .is_some_and(|name| name == "notify.py")
+                }) =>
+            {
+                match command.argv.get(1).map(String::as_str) {
+                    Some("pushover") => profile.pushover,
+                    Some("email") => profile.email,
+                    _ => profile.notifications,
+                }
+            }
+            _ => profile.notifications,
+        }
+    }
+
     pub fn recovery_for(&self, workload: &str) -> &Recovery {
         self.workloads.get(workload).unwrap_or(&self.recovery)
     }
@@ -459,14 +608,61 @@ impl Config {
         {
             return Err("invalid NUT settings or acquisition exceeds 5s budget".into());
         }
+        if !(1..=3600).contains(&self.action_budget.cooldown_secs)
+            || !(60..=86400).contains(&self.action_budget.window_secs)
+            || !(1..=60).contains(&self.action_budget.max_runs)
+            || !(1..=240).contains(&self.action_budget.global_max_runs)
+        {
+            return Err("invalid bounded action budget".into());
+        }
+        if let Some(capabilities) = &self.capabilities {
+            use Execution::Live;
+            if capabilities.ups_output == Live {
+                return Err("UPS output control has no authorized implementation".into());
+            }
+            if capabilities.host_shutdown == Live && !capabilities.telemetry {
+                return Err("automatic host shutdown requires telemetry".into());
+            }
+            if capabilities.host_shutdown == Live && !self.shutdown.arm {
+                return Err("live host shutdown requires explicit shutdown.arm".into());
+            }
+            if capabilities.host_shutdown == Live
+                && [
+                    capabilities.exec,
+                    capabilities.mitigation,
+                    capabilities.recovery,
+                    capabilities.preparation,
+                ]
+                .contains(&Live)
+            {
+                return Err("live host shutdown cannot share the Guardian identity with live generic commands or hooks".into());
+            }
+            if capabilities.beeper == Live
+                && (!self.alarm.enabled
+                    || !self.server.ip().is_loopback()
+                    || !self
+                        .alarm
+                        .credentials
+                        .as_ref()
+                        .is_some_and(|path| path.is_absolute()))
+            {
+                return Err(
+                    "live beeper requires enabled alarm policy and private credentials on loopback"
+                        .into(),
+                );
+            }
+        }
         if self.mode == Mode::NutManaged && self.shutdown.arm {
             return Err("NUT-managed output control has no authorized broker".into());
         }
-        if self.mode == Mode::DryRun && self.shutdown.arm {
+        if self.mode == Mode::DryRun && self.shutdown.arm && self.capabilities.is_none() {
             return Err("shutdown.arm must be false in dry_run".into());
         }
         if !(1..=8).contains(&self.hook_workers)
             || !(100..=60000).contains(&self.exec_min_interval_ms)
+            || !(1..=4).contains(&self.shutdown.escalation_series)
+            || !(10..=3600).contains(&self.shutdown.escalation_backoff_secs)
+            || !(30..=3600).contains(&self.shutdown.accepted_watch_secs)
             || !(1..=10).contains(&self.shutdown.attempts)
             || !(1..=60).contains(&self.shutdown.retry_secs)
             || !(100..=5000).contains(&self.shutdown.request_timeout_ms)

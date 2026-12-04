@@ -1,0 +1,16 @@
+[Unit]
+Description=NUT Guardian narrowly authorized host request
+
+[Service]
+Type=exec
+User=root
+ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-serve host
+StandardInput=socket
+RuntimeMaxSec=4s
+TimeoutStopSec=1s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX

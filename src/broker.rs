@@ -1,0 +1,267 @@
+//! Fixed, socket-activated host broker. The request carries no pathname,
+//! executable, credentials, or arguments. The kernel identifies both peers.
+use nix::{
+    libc,
+    unistd::{geteuid, User},
+};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, MetadataExt},
+            net::UnixStream,
+        },
+    },
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+const HOST: &str = "/run/nut-guardian-broker/poweroff.sock";
+const TRIAL: &str = "/run/nut-guardian-broker/trial.sock";
+
+#[derive(Clone, Copy)]
+pub enum Operation {
+    Probe,
+    Request,
+}
+
+fn peer(fd: RawFd) -> io::Result<libc::ucred> {
+    let mut credentials = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut size = std::mem::size_of_val(&credentials) as libc::socklen_t;
+    // SO_PEERCRED writes a ucred into the initialized buffer. The size is bounded
+    // by the object passed and checked before accepting the result.
+    let status = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut size,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if size as usize != std::mem::size_of_val(&credentials) || credentials.pid <= 0 {
+        return Err(io::Error::other("invalid broker peer credentials"));
+    }
+    Ok(credentials)
+}
+
+pub fn dedicated_uid() -> Option<u32> {
+    User::from_name("nut-guardian")
+        .ok()
+        .flatten()
+        .map(|user| user.uid.as_raw())
+}
+
+pub fn protect_address_space() -> io::Result<()> {
+    // Do not let a sibling adapter attach to the authorizing main process.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+pub fn authorization_present() -> Result<(), &'static str> {
+    if dedicated_uid() != Some(geteuid().as_raw()) {
+        return Err("host broker requires the dedicated nut-guardian account");
+    }
+    trusted_socket(Path::new(HOST))
+        .map_err(|_| "root-controlled host broker socket is absent or unsafe")
+}
+
+fn trusted_socket(path: &Path) -> io::Result<()> {
+    for entry in path.ancestors() {
+        let metadata = fs::symlink_metadata(entry)?;
+        if metadata.uid() != 0
+            || (entry == path
+                && (!metadata.file_type().is_socket() || metadata.mode() & 0o007 != 0))
+            || (entry != path && (!metadata.is_dir() || metadata.mode() & 0o022 != 0))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unsafe broker path",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn connect_bounded(path: &Path) -> io::Result<UnixStream> {
+    // Unix stream connect can block if the listen backlog is full. Treat a
+    // nonblocking connect that cannot complete immediately as unavailable.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_UNIX,
+            libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            0,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // sockaddr_un contains only integer fields and its initialized NUL
+    // terminator remains intact because path bytes are shorter than sun_path.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() >= address.sun_path.len() || bytes.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid broker socket address",
+        ));
+    }
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
+        *slot = *byte as libc::c_char;
+    }
+    let rc = unsafe {
+        libc::connect(
+            fd.as_raw_fd(),
+            (&address as *const libc::sockaddr_un).cast(),
+            std::mem::size_of_val(&address) as libc::socklen_t,
+        )
+    };
+    if rc < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let stream = UnixStream::from(fd);
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+pub fn request(
+    operation: Operation,
+    timeout_ms: u64,
+    trial: bool,
+) -> Result<(), (&'static str, bool)> {
+    let path = Path::new(if trial { TRIAL } else { HOST });
+    if dedicated_uid() != Some(geteuid().as_raw()) || trusted_socket(path).is_err() {
+        return Err(("broker identity or root-owned socket unavailable", false));
+    }
+    let mut stream = connect_bounded(path).map_err(|_| ("cannot connect to broker", false))?;
+    if peer(stream.as_raw_fd())
+        .ok()
+        .is_none_or(|peer| peer.uid != 0)
+    {
+        return Err(("broker peer is not root", false));
+    }
+    let timeout = Some(Duration::from_millis(timeout_ms));
+    stream
+        .set_read_timeout(timeout)
+        .and_then(|()| stream.set_write_timeout(timeout))
+        .map_err(|_| ("cannot enforce broker I/O deadlines", false))?;
+    let request = match operation {
+        Operation::Probe => b"P",
+        Operation::Request => b"S",
+    };
+    stream
+        .write_all(request)
+        .and_then(|()| stream.shutdown(std::net::Shutdown::Write))
+        .map_err(|_| ("broker write uncertain", true))?;
+    let mut reply = [0];
+    stream
+        .read_exact(&mut reply)
+        .map_err(|_| ("broker response unavailable", true))?;
+    match reply[0] {
+        b'Y' => Ok(()),
+        b'N' => Err(("broker rejected peer or operation", false)),
+        _ => Err(("broker response invalid", true)),
+    }
+}
+
+fn principal_matches(credentials: libc::ucred, uid: Option<u32>, pid: Option<i32>) -> bool {
+    uid == Some(credentials.uid) && pid == Some(credentials.pid)
+}
+
+// systemd Accept=yes passes the accepted stream as standard input. This
+// process invokes only a constant PID 1 transaction and runs no external hooks.
+pub fn serve(trial: bool) -> Result<(), String> {
+    if !geteuid().is_root() {
+        return Err("broker server must be socket-activated as root".into());
+    }
+    let unit = if trial {
+        "nut-guardian-broker-trial-client.service"
+    } else {
+        "nut-guardian.service"
+    };
+    let credentials = peer(0).map_err(|error| error.to_string())?;
+    let output = Command::new("/usr/bin/systemctl")
+        .args(["--system", "show", "--property=MainPID", "--value", unit])
+        .env_clear()
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    let pid = output
+        .status
+        .success()
+        .then(|| {
+            std::str::from_utf8(&output.stdout)
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        })
+        .flatten();
+    // Duplicate stdio so this owned UnixStream cannot close the original stdio FD.
+    let fd = nix::unistd::dup(0).map_err(|error| error.to_string())?;
+    let mut io = unsafe { UnixStream::from_raw_fd(fd) };
+    io.set_read_timeout(Some(Duration::from_secs(1)))
+        .map_err(|error| error.to_string())?;
+    io.set_write_timeout(Some(Duration::from_secs(1)))
+        .map_err(|error| error.to_string())?;
+    let result = if principal_matches(credentials, dedicated_uid(), pid) {
+        let mut request = [0; 2];
+        let exact =
+            io.read_exact(&mut request[..1]).is_ok() && matches!(io.read(&mut request[1..]), Ok(0));
+        match (exact, request[0]) {
+            (true, b'P') => true,
+            (true, b'S') if trial => true,
+            (true, b'S') => Command::new("/usr/bin/systemctl")
+                .args([
+                    "--system",
+                    "--no-block",
+                    "--no-ask-password",
+                    "start",
+                    "poweroff.target",
+                ])
+                .env_clear()
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success()),
+            _ => false,
+        }
+    } else {
+        false
+    };
+    io.write_all(if result { b"Y" } else { b"N" })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_named_accounts_main_process_is_authorized() {
+        let credential = |uid, pid| libc::ucred { uid, pid, gid: 100 };
+        assert!(principal_matches(credential(42, 83), Some(42), Some(83)));
+        assert!(!principal_matches(credential(42, 84), Some(42), Some(83)));
+        assert!(!principal_matches(credential(100, 83), Some(42), Some(83)));
+        let (local, _) = UnixStream::pair().unwrap();
+        assert_eq!(
+            peer(local.as_raw_fd()).unwrap().pid,
+            std::process::id() as i32
+        );
+    }
+}
