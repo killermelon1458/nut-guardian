@@ -9,9 +9,13 @@ session can change the observation service. Use a system unit with a
 dedicated account and root-controlled configuration for any future
 protective role.
 
-Both units keep `NoNewPrivileges=yes`, an empty capability bounding set,
-a private runtime directory, address-family restriction and control-group
-cleanup. Personality and realtime restrictions prevent unnecessary
+Both units keep `NoNewPrivileges=yes`, a private runtime directory,
+address-family restriction and control-group cleanup. The system unit has
+an empty capability bounding set. Obtuse's non-privileged user manager
+rejected that directive at the capability-drop step. The installer
+automatically rolled back that trial. The user unit relies on its
+unprivileged identity and NoNewPrivileges, with zero effective capabilities
+verified from the running process. Personality and realtime restrictions prevent unnecessary
 execution privileges. The system unit also uses private devices and
 temporary files, read-only system and home protection, and restrictions
 on namespaces, kernel tunables, kernel logs, modules, clock and cgroups.
