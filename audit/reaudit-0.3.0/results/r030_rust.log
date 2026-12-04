@@ -1,0 +1,64 @@
+verified commit: bfedf250e19fc2836f1fb45102cce0cfe536a46a
+   Compiling nut-guardian v0.3.0 (/tmp/claude-1000/s/860192178294/scratchpad/r030/w/new)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.60s
+     Running unittests src/main.rs (target/debug/deps/nut_guardian-da6084d2c438d0e8)
+
+running 10 tests
+test execute::reaudit030_tests::r030_characterize_containment_predicate_inputs ... R030 containment_available()=true (bus /run/user/1000/bus exists=true, cgroup2=true, systemd-run=true)
+ok
+test execute::reaudit030_tests::r030_characterize_critical_lane_capacity_under_hung_provider ... R030 critical lane: 12 critical alerts offered to a 3 s provider -> rejected 3
+ok
+test execute::reaudit030_tests::r030_guarantee_contained_hook_kills_detached_term_ignoring_descendant ... R030 containment: result (Uncertain, "action timeout, cancellation or invalid pipe") after 1.721526131s; detached TERM-ignoring descendant alive 700 ms later: false
+ok
+test execute::reaudit030_tests::r030_guarantee_critical_channels_do_not_serialize_behind_a_hung_provider ... R030 critical lane: second critical channel receipt after Some(8.01896207s) while first provider hangs 8 s
+
+thread 'execute::reaudit030_tests::r030_guarantee_critical_channels_do_not_serialize_behind_a_hung_provider' panicked at src/reaudit030/execute_reaudit030.rs:53:5:
+critical channels serialized on one worker
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test policy::reaudit030_tests::r030_characterize_accepted_but_stalled_request_is_not_resubmitted_automatically ... R030 accepted-stalled: requests=1 unconfirmed_events=1 pages=1 over 30 min
+R030 accepted-stalled: requests after operator retry=1
+ok
+test policy::reaudit030_tests::r030_characterize_budget_bounds_and_critical_lane_cap ... R030 critical alerts offered every 6 s for one hour: delivered=12
+ok
+test policy::reaudit030_tests::r030_guarantee_emergency_initiated_terminal_failure_escalates ... R030 escalation duration-then-LB: requests=10 terminal_failures=2 escalations=1 series=Some(2) over 15 min of continued LB
+R030 escalation LB-initiated: requests=5 terminal_failures=1 escalations=0 series=Some(1) over 15 min of continued LB
+
+thread 'policy::reaudit030_tests::r030_guarantee_emergency_initiated_terminal_failure_escalates' panicked at src/reaudit030/policy_reaudit030.rs:159:9:
+LB-initiated: no automatic escalation after terminal failure under continued emergency
+FAILED
+test policy::reaudit030_tests::r030_guarantee_new_boot_critical_alert_not_suppressed_by_old_history ... R030 post-boot suppression: boot-1 pages sent=12; new boot +80 s pages=0; +30 min pages=0
+
+thread 'policy::reaudit030_tests::r030_guarantee_new_boot_critical_alert_not_suppressed_by_old_history' panicked at src/reaudit030/policy_reaudit030.rs:138:5:
+assertion `left == right` failed: five-hour-old alert history suppresses critical alerts after a new boot
+  left: 0
+ right: 2
+FAILED
+test policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_not_suppressed_by_earlier_critical_alert ... R030 critical cooldown: capability alert pages=1 at 20 s; requests=5; terminal failure at Some(48000) ms emitted pages=0
+
+thread 'policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_not_suppressed_by_earlier_critical_alert' panicked at src/reaudit030/policy_reaudit030.rs:110:5:
+assertion `left == right` failed: terminal shutdown failure alert suppressed by per-action cooldown
+  left: 0
+ right: 1
+FAILED
+test policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_survives_preceding_outage_page ... R030 outage page then terminal failure: outage pages=1; terminal at Some(48000) ms pages=0
+
+thread 'policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_survives_preceding_outage_page' panicked at src/reaudit030/policy_reaudit030.rs:231:5:
+assertion `left == right` failed: terminal shutdown failure alert suppressed by the outage page's cooldown
+  left: 0
+ right: 1
+FAILED
+
+failures:
+
+failures:
+    execute::reaudit030_tests::r030_guarantee_critical_channels_do_not_serialize_behind_a_hung_provider
+    policy::reaudit030_tests::r030_guarantee_emergency_initiated_terminal_failure_escalates
+    policy::reaudit030_tests::r030_guarantee_new_boot_critical_alert_not_suppressed_by_old_history
+    policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_not_suppressed_by_earlier_critical_alert
+    policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_survives_preceding_outage_page
+
+test result: FAILED. 5 passed; 5 failed; 0 ignored; 0 measured; 41 filtered out; finished in 10.70s
+
+error: test failed, to rerun pass `--bin nut-guardian`
+exit 101

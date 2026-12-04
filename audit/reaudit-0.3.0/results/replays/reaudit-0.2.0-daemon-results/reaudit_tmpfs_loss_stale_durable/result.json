@@ -1,0 +1,20 @@
+{
+  "characterization": "stale durable state after tmpfs loss",
+  "durable_outage_ms_at_restart": null,
+  "state_rolled_back": true,
+  "commit": {
+    "record_boot_ms_minus_t0": 30004,
+    "arrival_minus_t0": 30020,
+    "rule": "sustained_outage"
+  },
+  "startup_warnings": [
+    "action_dispatched",
+    "message",
+    "preparation_started",
+    "rule_activated",
+    "shutdown_committed",
+    "state_unavailable"
+  ],
+  "deadline_extension_ms": 4,
+  "held": null
+}

@@ -1,0 +1,215 @@
+{
+  "durable_blocked": {
+    "commit": {
+      "arrival_minus_t0": 31002,
+      "record_boot_ms_minus_t0": 30987,
+      "rule": "sustained_outage"
+    },
+    "durability_after_release": {
+      "current_generation": 13,
+      "durable_generation": 13,
+      "recovery_reservations_waiting": 0
+    },
+    "durability_before": {
+      "current_generation": 2,
+      "durable_generation": 1,
+      "recovery_reservations_waiting": 0
+    },
+    "durability_blocked": {
+      "current_generation": 11,
+      "durable_generation": 2,
+      "recovery_reservations_waiting": 0
+    },
+    "guarantee": "indefinitely blocked durable sync delays neither protection nor watchdog",
+    "held": true,
+    "ready_sent": true,
+    "watchdog_max_gap_ms": 2015,
+    "watchdog_pings": 22
+  },
+  "durable_eio": {
+    "commit": {
+      "arrival_minus_t0": 30003,
+      "record_boot_ms_minus_t0": 30003,
+      "rule": "sustained_outage"
+    },
+    "durability": {
+      "current_generation": 7,
+      "durable_generation": 2,
+      "recovery_reservations_waiting": 0
+    },
+    "first_failure": {
+      "boot_ms": 47167497,
+      "detail": "Input/output error (os error 5)",
+      "event": "state_write_failed",
+      "severity": "critical",
+      "wall_ms": 1796404132767
+    },
+    "guarantee": "failing durable writes are reported and do not delay protection",
+    "held": true,
+    "state_write_failed_events": 1
+  },
+  "kill_during_persistence": {
+    "commit": {
+      "arrival_minus_t0": 30019,
+      "record_boot_ms_minus_t0": 30004,
+      "rule": "sustained_outage"
+    },
+    "durability_after_restart": {
+      "current_generation": 7,
+      "durable_generation": 0,
+      "recovery_reservations_waiting": 0
+    },
+    "durability_at_kill": {
+      "current_generation": 5,
+      "durable_generation": 2,
+      "recovery_reservations_waiting": 0
+    },
+    "guarantee": "deadline survives kill during asynchronous persistence (tmpfs checkpoint)",
+    "held": true
+  },
+  "profile_fallback": {
+    "characterization": "live system profile rejected at service start",
+    "fallback_events": [],
+    "held": null,
+    "mode": "host_shutdown",
+    "operator_notification_sent": true,
+    "profile_fallback": false,
+    "ready_sent": true,
+    "shutdown_results_during_OB_LB": [
+      "host broker requires the dedicated nut-guardian account"
+    ],
+    "state_root_used": [
+      "state/state.backup.json",
+      "state/state.json"
+    ]
+  },
+  "tmpfs_loss_stale_durable": {
+    "characterization": "stale durable state after tmpfs loss",
+    "commit": {
+      "arrival_minus_t0": 30020,
+      "record_boot_ms_minus_t0": 30004,
+      "rule": "sustained_outage"
+    },
+    "deadline_extension_ms": 4,
+    "durable_outage_ms_at_restart": null,
+    "held": null,
+    "startup_warnings": [
+      "action_dispatched",
+      "message",
+      "preparation_started",
+      "rule_activated",
+      "shutdown_committed",
+      "state_unavailable"
+    ],
+    "state_rolled_back": true
+  },
+  "total_loss": {
+    "characterization": "total safety-state loss followed by telemetry loss",
+    "commits_within_40s": 1,
+    "held": null,
+    "initialized_marker_present": true,
+    "uncertain_start": false,
+    "warnings": [
+      [
+        "state_unavailable",
+        "warning",
+        "primary checkpoint missing; recovered the current boot journal"
+      ]
+    ]
+  },
+  "true_new_boot": {
+    "boots": [
+      {
+        "boot": 2,
+        "commits": 0,
+        "files_changed": [
+          "state.json",
+          "state.backup.json",
+          "runtime/safety.json",
+          "runtime/status.json"
+        ],
+        "first_commit_s": null,
+        "previous_boot_recorded": true,
+        "rule": null,
+        "telemetry": "OL",
+        "warnings": [
+          "state_unavailable"
+        ]
+      },
+      {
+        "boot": 3,
+        "commits": 0,
+        "files_changed": [
+          "state.json",
+          "state.backup.json",
+          "runtime/safety.json",
+          "runtime/status.json"
+        ],
+        "first_commit_s": null,
+        "previous_boot_recorded": true,
+        "rule": null,
+        "telemetry": "OL",
+        "warnings": [
+          "state_unavailable"
+        ]
+      },
+      {
+        "boot": 4,
+        "commits": 1,
+        "files_changed": [
+          "state.json",
+          "state.backup.json",
+          "runtime/safety.json",
+          "runtime/status.json"
+        ],
+        "first_commit_s": 30.0,
+        "previous_boot_recorded": true,
+        "rule": "sustained_outage",
+        "telemetry": "OB",
+        "warnings": [
+          "action_dispatched",
+          "message",
+          "preparation_started",
+          "rule_activated",
+          "shutdown_committed",
+          "state_unavailable"
+        ]
+      },
+      {
+        "boot": 5,
+        "commits": 0,
+        "files_changed": [
+          "state.json",
+          "state.backup.json",
+          "runtime/safety.json",
+          "runtime/status.json"
+        ],
+        "first_commit_s": null,
+        "previous_boot_recorded": true,
+        "rule": null,
+        "telemetry": "unavailable",
+        "warnings": [
+          "communication_degraded",
+          "message",
+          "rule_activated",
+          "state_unavailable"
+        ]
+      }
+    ],
+    "guarantee": "history never authorizes shutdown on a new boot; genuine outage on the new boot still does",
+    "held": true,
+    "note": "boot 5 (no telemetry) shows no protection without unknown_power_shutdown_secs"
+  },
+  "watchdog_hang": {
+    "characterization": "watchdog-detected hang 5 s before deadline",
+    "commit": {
+      "arrival_minus_t0": 48004,
+      "record_boot_ms_minus_t0": 48003,
+      "rule": "prepare_on_battery"
+    },
+    "delay_beyond_deadline_ms": 18003,
+    "hang_started_s": 25.0,
+    "held": null,
+    "last_ping_before_hang_s": 24.0
+  }
+}

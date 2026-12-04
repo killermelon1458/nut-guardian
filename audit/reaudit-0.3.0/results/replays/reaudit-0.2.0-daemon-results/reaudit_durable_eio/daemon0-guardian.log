@@ -1,0 +1,18 @@
+1796404126766 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796404126766 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.3.0"}
+1796404126767 Info communication_healthy rule=- incident=- action=- id=- null
+1796404128767 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47163497-1 action= id=- null
+1796404130767 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47163497-1 action= id=- null
+1796404130767 Info phase rule=- incident=- action=- id=- null
+1796404132767 Critical state_write_failed rule=- incident=- action=- id=- "Input/output error (os error 5)"
+1796404136767 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47171498-2 action= id=- null
+1796404136767 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47171498-2 action=loss_message id=- "Utility power lost"
+1796404146767 Warning rule_activated rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47181498-3 action= id=- null
+1796404146767 Warning preparation_started rule=prepare_on_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47181498-3 action=prepare id=- {"deadline_ms":47196498,"hook_deadline_ms":47191498}
+1796404146767 Info phase rule=- incident=- action=- id=- null
+1796404160768 Critical rule_activated rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-4 action= id=- null
+1796404160768 Critical shutdown_committed rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-4 action=graceful id=- {"emergency":false,"mode":"host_shutdown","protective_deadline_boot_ms":47195499}
+1796404160768 Info phase rule=- incident=- action=- id=- null
+1796404160768 Critical action_dispatched rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-5 null
+1796404162768 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-5 null
+1796404162768 Warning action_result rule=sustained_outage incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-4 action=graceful id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47195499-5 "shutdown unarmed"

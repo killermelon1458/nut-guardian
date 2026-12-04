@@ -1,0 +1,7 @@
+test_hung_contained_preparation_hook_cannot_delay_emergency_commit (__main__.Integration.test_hung_contained_preparation_hook_cannot_delay_emergency_commit) ... ok
+test_transient_unit_contains_detached_and_double_fork_descendants (__main__.Integration.test_transient_unit_contains_detached_and_double_fork_descendants) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.009s
+
+OK

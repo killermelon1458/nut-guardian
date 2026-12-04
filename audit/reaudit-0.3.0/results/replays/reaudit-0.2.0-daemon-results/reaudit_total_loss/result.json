@@ -1,0 +1,14 @@
+{
+  "characterization": "total safety-state loss followed by telemetry loss",
+  "initialized_marker_present": true,
+  "commits_within_40s": 1,
+  "warnings": [
+    [
+      "state_unavailable",
+      "warning",
+      "primary checkpoint missing; recovered the current boot journal"
+    ]
+  ],
+  "uncertain_start": false,
+  "held": null
+}

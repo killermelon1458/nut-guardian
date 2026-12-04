@@ -1,0 +1,146 @@
+re-audited commit: 9e2e47212b80129962320c1908e273455c0872ca
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling libc v0.2.191
+   Compiling zmij v1.0.23
+   Compiling cfg_aliases v0.2.2
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.2
+   Compiling nix v0.29.0
+   Compiling winnow v0.7.15
+   Compiling syn v3.0.10
+   Compiling indexmap v2.14.2
+   Compiling serde_json v1.0.154
+   Compiling toml_write v0.1.2
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling serde_derive v1.0.229
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling toml_edit v0.22.27
+   Compiling toml v0.8.23
+   Compiling nut-guardian v0.3.0 (/tmp/claude-1000/s/860192178294/scratchpad/r030/w/re-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.81s
+     Running unittests src/main.rs (target/debug/deps/nut_guardian-da6084d2c438d0e8)
+
+running 35 tests
+test execute::reaudit_tests::reaudit_characterize_detached_descendant_outlives_action_and_overlaps_next_hook ... REAUDIT F-15: stop=Some((10.336874ms, Changed)) start=Some((10.341253ms, Changed)); detached descendant of 'stop' still running after 'start' completed: true
+ok
+test execute::reaudit_tests::reaudit_characterize_hook_queue_saturation_rejects_other_workloads ... REAUDIT hook queue: with 1 busy worker, jobs for distinct workloads rejected (queue full): [17, 18, 19]
+
+thread 'execute::reaudit_tests::reaudit_characterize_hook_queue_saturation_rejects_other_workloads' panicked at src/reaudit/execute_reaudit.rs:94:5:
+assertion `left == right` failed
+  left: 3
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test execute::reaudit_tests::reaudit_characterize_notification_queue_saturation_drops_later_alerts ... REAUDIT 20 notifications into the side lane: 3 rejected immediately
+ok
+test execute::reaudit_tests::reaudit_guarantee_host_deployment_preflight_can_succeed_for_unprivileged_caller ... REAUDIT pkcheck --detail as uid 1000: exit Some(127); refused because details are root-only: true; Error checking for authorization org.freedesktop.systemd1.manage-units: GDBus.Error:org.freedesktop.PolicyKit1.Error.NotAuthorized: Only trusted callers (e.g. uid 0 or an action owner) can use CheckAuthorization() and pass details
+
+thread 'execute::reaudit_tests::reaudit_guarantee_host_deployment_preflight_can_succeed_for_unprivileged_caller' panicked at src/reaudit/execute_reaudit.rs:165:5:
+preflight can never grant authorization to the dedicated unprivileged account
+FAILED
+test execute::reaudit_tests::reaudit_guarantee_live_shutdown_refused_without_dedicated_identity_and_root_artifacts ... REAUDIT live shutdown on this host: Failed 'host broker requires the dedicated nut-guardian account' in 1.847154ms
+ok
+test execute::reaudit_tests::reaudit_guarantee_shutdown_lane_independent_of_all_saturated_lanes ... REAUDIT emergency shutdown receipt with all other lanes busy: Some((389.825µs, Failed)) (Failed = refused for absent broker authorization)
+ok
+test execute::reaudit_tests::reaudit_guarantee_unrelated_mitigation_not_blocked_when_hung_workloads_reach_worker_count ... REAUDIT F-08 residual: workload c mitigation latency with 2 hung workloads and hook_workers=2: Some((10.501286ms, Changed))
+ok
+test execute::reaudit_tests::reaudit_replacement_exec_lane_independent_of_notification_backoff ... REAUDIT lane latencies: {"e": 10.333324ms, "n": 7.042165799s, "ok": 7.052457681s}
+ok
+test policy::reaudit_tests::reaudit_characterize_commit_is_irrevocable_after_power_returns ... REAUDIT commit after power return: 4 retries issued on OL, committed=true
+ok
+test policy::reaudit_tests::reaudit_characterize_crash_before_checkpoint_resets_attempt_accounting ... REAUDIT crash-before-checkpoint x12: 13 requests; (deadline_ms, attempts) per restart [Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1)), Some((31000, 1))]
+ok
+test policy::reaudit_tests::reaudit_characterize_dry_run_execution_never_reaches_dispatch_attempted ... REAUDIT dry-run: 3 simulated requests over 3 incidents; stages seen {"Simulated"}
+ok
+test policy::reaudit_tests::reaudit_characterize_flapping_trusted_predicate_amplifies_external_actions ... REAUDIT flapping battery.charge 49/51 every 2 s for 1 h: 12 exec effects, 12 notification effects
+
+thread 'policy::reaudit_tests::reaudit_characterize_flapping_trusted_predicate_amplifies_external_actions' panicked at src/reaudit/policy_reaudit.rs:632:5:
+documents unbounded re-activation amplification
+FAILED
+test policy::reaudit_tests::reaudit_characterize_legacy_same_boot_commitment_needs_current_battery_evidence ... REAUDIT legacy commitment: online requests 0, battery requests 1
+ok
+test policy::reaudit_tests::reaudit_characterize_mode_change_drops_commitment ... REAUDIT mode change host_shutdown->dry_run: committed=false execution=false
+ok
+test policy::reaudit_tests::reaudit_characterize_new_boot_without_telemetry_uses_only_explicit_unknown_power_policy ... REAUDIT F-01 unavailable telemetry after boot: (unknown_power_shutdown_secs, first request s) = [(None, None), (Some(60), Some(60))]
+ok
+test policy::reaudit_tests::reaudit_characterize_terminal_failure_is_final_for_the_boot_even_at_low_battery ... REAUDIT terminal failure reached 13000 ms after first request; requests in following hour incl. OB LB: 1
+
+thread 'policy::reaudit_tests::reaudit_characterize_terminal_failure_is_final_for_the_boot_even_at_low_battery' panicked at src/reaudit/policy_reaudit.rs:489:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+FAILED
+test policy::reaudit_tests::reaudit_characterize_unexpected_reboot_mid_outage_restarts_outage_clock ... REAUDIT reboot 24 s into outage: request at boot-2 t=Some(71) s (prior boot elapsed outage not credited)
+ok
+test policy::reaudit_tests::reaudit_guarantee_acceptance_after_rejections_stops_requests_and_duplicates_are_inert ... REAUDIT F-02 accepted on attempt 3: total requests 3, later 0, stage RequestAccepted
+ok
+test policy::reaudit_tests::reaudit_guarantee_contradictory_or_stale_initial_telemetry_cannot_revive_history ... REAUDIT F-01 initial telemetry 'contradictory OL OB' for 120 s after boot: 0 requests
+REAUDIT F-01 initial telemetry 'empty status' for 120 s after boot: 0 requests
+REAUDIT F-01 initial telemetry 'unknown token' for 120 s after boot: 0 requests
+REAUDIT F-01 initial telemetry 'stale OB' for 120 s after boot: 0 requests
+REAUDIT F-01 initial telemetry 'absent' for 120 s after boot: 0 requests
+ok
+test policy::reaudit_tests::reaudit_guarantee_crash_loop_after_dispatch_is_bounded_and_keeps_requesting ... REAUDIT F-02 20 crashes after dispatch: 5 requests, final stage TerminalFailure
+ok
+test policy::reaudit_tests::reaudit_guarantee_new_boot_after_any_shutdown_stage_does_not_commit_on_utility ... REAUDIT F-01 prior stage accepted (Some(RequestAccepted)) -> requests on new boot with utility power over 600 s: 0
+REAUDIT F-01 prior stage rejected (Some(TerminalFailure)) -> requests on new boot with utility power over 600 s: 0
+REAUDIT F-01 prior stage uncertain (Some(TerminalFailure)) -> requests on new boot with utility power over 600 s: 0
+REAUDIT F-01 prior stage in-flight (Some(DispatchAttempted)) -> requests on new boot with utility power over 600 s: 0
+ok
+test policy::reaudit_tests::reaudit_guarantee_new_boot_on_continued_battery_still_commits ... REAUDIT F-01 continued battery after boot: first request Some(30) s after first post-boot sample
+ok
+test policy::reaudit_tests::reaudit_guarantee_no_recovery_after_commitment ... REAUDIT F-02 recovery after commitment (Changed): 0 recovery hooks over 2 h of utility
+REAUDIT F-02 recovery after commitment (Failed): 0 recovery hooks over 2 h of utility
+ok
+test policy::reaudit_tests::reaudit_guarantee_original_v010_boot_loop_state_is_inert_on_new_boot ... REAUDIT F-01 original 0.1.0 fixture on new boot with utility: 0 requests
+ok
+test policy::reaudit_tests::reaudit_guarantee_recovery_lockout_persists_across_restart_and_boot ... REAUDIT lockout after restart: locked_ms=Some(1000) ownership=Owned attempts=[500, 900]
+REAUDIT lockout after new boot: locked_ms=Some(5000) ownership=Owned attempts=[5000, 5000]
+ok
+test policy::reaudit_tests::reaudit_guarantee_rejections_retry_boundedly_then_terminal_alert_once ... REAUDIT F-02 Failed: 10 requests, gaps [3000, 3000, 3000, 3000, 588500, 3000, 3000, 3000, 3000] ms, terminal events 2, failure alerts 2, phase ShutdownFailed
+
+thread 'policy::reaudit_tests::reaudit_guarantee_rejections_retry_boundedly_then_terminal_alert_once' panicked at src/reaudit/policy_reaudit.rs:357:9:
+assertion `left == right` failed
+  left: 10
+ right: 5
+FAILED
+test policy::reaudit_tests::reaudit_guarantee_repeated_boot_changes_do_not_accumulate_authority ... REAUDIT F-01 11 boot changes: 0 requests; last history boot Some("boot-11")
+ok
+test policy::reaudit_tests::reaudit_guarantee_same_boot_restart_preserves_deadline_and_acceptance ... REAUDIT restart storm: first request Some(30000) ms; requests after acceptance + restart: 0
+ok
+test policy::reaudit_tests::reaudit_replacement_advisory_metrics_cannot_reach_external_actions ... REAUDIT advisory/external validation (label, action, rejected): [("direct", "exec", true), ("direct", "notify", true), ("not", "exec", true), ("not", "notify", true), ("any-nested", "exec", true), ("any-nested", "notify", true), ("recover_when", "exec", true), ("recover_when", "notify", true), ("unlisted metric", "exec", true), ("unlisted metric", "notify", true), ("exec max_runs", "exec", true)]
+ok
+test policy::reaudit_tests::reaudit_replacement_total_state_loss_quarantines_recovery_until_acknowledged ... REAUDIT state-loss quarantine: mitigations=1, recoveries while uncertain=0, after acknowledgement=1
+ok
+test store::reaudit_tests::reaudit_characterize_total_loss_detection_depends_on_marker ... REAUDIT total loss: marker present -> established=true problem=Some("all durable state copies are missing, incompatible or unreadable"); marker absent -> established=false problem=None
+ok
+test store::reaudit_tests::reaudit_guarantee_durable_generation_is_monotonic_and_converges ... REAUDIT store: acknowledged=2000 primary=Some(2000) backup=Some(2000) per-copy regressions observed=0
+ok
+test store::reaudit_tests::reaudit_guarantee_failed_writes_report_and_recover_with_newest_snapshot ... REAUDIT store read-only fault: error=Some("Permission denied (os error 13)"); acknowledged during fault=1; after=5 primary=Some(5)
+ok
+test store::reaudit_tests::reaudit_guarantee_second_writer_is_refused ... REAUDIT second store on same directory: Err("state directory already in use")
+ok
+test store::reaudit_tests::reaudit_guarantee_split_copies_recover_newest_generation ... REAUDIT split copies 8/9: selected generation Some(9), problem None
+ok
+
+failures:
+
+failures:
+    execute::reaudit_tests::reaudit_characterize_hook_queue_saturation_rejects_other_workloads
+    execute::reaudit_tests::reaudit_guarantee_host_deployment_preflight_can_succeed_for_unprivileged_caller
+    policy::reaudit_tests::reaudit_characterize_flapping_trusted_predicate_amplifies_external_actions
+    policy::reaudit_tests::reaudit_characterize_terminal_failure_is_final_for_the_boot_even_at_low_battery
+    policy::reaudit_tests::reaudit_guarantee_rejections_retry_boundedly_then_terminal_alert_once
+
+test result: FAILED. 30 passed; 5 failed; 0 ignored; 0 measured; 41 filtered out; finished in 12.07s
+
+error: test failed, to rerun pass `--bin nut-guardian`
+exit 101

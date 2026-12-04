@@ -1,0 +1,4 @@
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.08s
+    Checking nut-guardian v0.3.0 (/tmp/claude-1000/s/860192178294/scratchpad/r030/repo)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.62s
+fmt-clean

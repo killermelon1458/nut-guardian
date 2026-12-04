@@ -1,0 +1,20 @@
+date: 2026-12-04T11:20:03-06:00
+boot_id: 93be944f-2af8-497a-81bf-ecf25f53a6c3
+9d6b5bf44f4ea1483fb17ca8199585db0fad5cd192b3af1473d81126ea967ee0  /home/obtuse/.local/libexec/nut-guardian/nut-guardian
+4a2589f35dcfc37f59c6fa6027b5bcf98f32094f2a823a3bd9611cfb6e70634a  /home/obtuse/.config/nut-guardian/guardian.toml
+MainPID=3547485
+StatusText=Monitoring active; host protection not armed
+NRestarts=0
+ActiveState=active
+ActiveEnterTimestamp=Fri 2026-12-04 11:12:19 CST
+{"mode": "dry_run", "communication_healthy": true, "profile_fallback": false, "protection": {"host_shutdown_requested": "simulated", "host_shutdown_unavailable": false, "outstanding_failure": false, "state_uncertain": false}, "capabilities": {"beeper": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}, "email": {"available": true, "effective": "live", "failed_prerequisite": null, "last_success_boot_ms": 47834201, "requested": "live"}, "exec": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}, "host_shutdown": {"available": true, "effective": "simulated", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "simulated"}, "logging": {"available": true, "effective": "live", "failed_prerequisite": null, "last_success_boot_ms": 47374177, "requested": "live"}, "mitigation": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}, "notifications": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}, "preparation": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}, "pushover": {"available": true, "effective": "live", "failed_prerequisite": null, "last_success_boot_ms": 47834201, "requested": "live"}, "recovery": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}, "telemetry": {"available": true, "effective": "live", "failed_prerequisite": null, "last_success_boot_ms": 47836201, "requested": "live"}, "ups_output": {"available": false, "effective": "disabled", "failed_prerequisite": null, "last_success_boot_ms": null, "requested": "disabled"}}, "action_failures": {}, "durability": {"current_generation": 3, "durable_generation": 3, "recovery_reservations_waiting": 0}}
+nut-monitor: inactive / masked
+system nut-guardian.service: not-found
+system nut-guardian-broker.socket: not-found
+system nut-guardian-broker-trial.socket: not-found
+system nut-guardian-broker-trial-client.service: not-found
+account nut-guardian: absent
+ls: cannot access '/run/nut-guardian-broker': No such file or directory
+linger: Linger=yes
+systemd 255 (255.4-1ubuntu8.18)
+pkcheck version 124

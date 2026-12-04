@@ -1,0 +1,21 @@
+1796404126771 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796404126771 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.3.0"}
+1796404126773 Info communication_healthy rule=- incident=- action=- id=- null
+1796404128772 Critical capability_unavailable rule=- incident=- action=- id=- "broker identity or root-owned socket unavailable"
+1796404128772 Info capability_available rule=- incident=- action=- id=- null
+1796404128772 Info capability_available rule=- incident=- action=- id=- null
+1796404128772 Info capability_available rule=- incident=- action=- id=- null
+1796404128772 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47163503-1 action= id=- null
+1796404130772 Critical rule_activated rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action= id=- null
+1796404130772 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47163503-1 action= id=- null
+1796404130772 Critical shutdown_committed rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action=emergency id=- {"emergency":true,"mode":"host_shutdown","protective_deadline_boot_ms":47165503}
+1796404130772 Info phase rule=- incident=- action=- id=- null
+1796404130772 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-3 null
+1796404130772 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action=page id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-4 null
+1796404132772 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-3 null
+1796404132772 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-3 "host broker requires the dedicated nut-guardian account"
+1796404132772 Critical action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action=page id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-4 "notification adapter acknowledged submission; downstream delivery unverified"
+1796404135773 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47165503-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47170503-5 null
+1796404135773 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-47170503-5 null
+1796404135773 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47170504-6 action= id=- null
+1796404135773 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-47170504-6 action=loss_message id=- "Utility power lost"
