@@ -1,0 +1,6 @@
+Audit scratch checkout: /tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ
+original-rust exit 101 (/tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ/original-rust.log)
+original-daemon exit 0 (/tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ/original-daemon.log)
+reaudit-rust exit 101 (/tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ/reaudit-rust.log)
+reaudit-daemon exit 0 (/tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ/reaudit-daemon.log)
+reaudit-030-rust exit 101 (/tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ/reaudit-030-rust.log)

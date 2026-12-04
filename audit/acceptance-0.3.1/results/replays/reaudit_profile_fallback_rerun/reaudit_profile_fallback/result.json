@@ -1,0 +1,16 @@
+{
+  "characterization": "live system profile rejected at service start",
+  "mode": "host_shutdown",
+  "profile_fallback": false,
+  "fallback_events": [],
+  "shutdown_results_during_OB_LB": [
+    "host broker requires the dedicated nut-guardian account"
+  ],
+  "operator_notification_sent": true,
+  "ready_sent": true,
+  "state_root_used": [
+    "state/state.backup.json",
+    "state/state.json"
+  ],
+  "held": null
+}

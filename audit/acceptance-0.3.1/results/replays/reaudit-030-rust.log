@@ -1,0 +1,70 @@
+verified commit: 02d7f6d22b9257d3c6b200342d7f71093f099979
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling cfg_aliases v0.2.2
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.2
+   Compiling zmij v1.0.23
+   Compiling libc v0.2.191
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.10
+   Compiling nix v0.29.0
+   Compiling toml_write v0.1.2
+   Compiling winnow v0.7.15
+   Compiling serde_json v1.0.154
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling serde_derive v1.0.229
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling toml_edit v0.22.27
+   Compiling toml v0.8.23
+   Compiling nut-guardian v0.3.1 (/tmp/claude-1000/s/860192178294/scratchpad/r031/nut-guardian-audits.e21NwoVZ/reaudit-030-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.78s
+     Running unittests src/main.rs (target/debug/deps/nut_guardian-76ab2795178df4b2)
+
+running 10 tests
+test execute::reaudit030_tests::r030_characterize_containment_predicate_inputs ... R030 containment_available()=true (bus /run/user/1000/bus exists=true, cgroup2=true, systemd-run=true)
+ok
+test execute::reaudit030_tests::r030_characterize_critical_lane_capacity_under_hung_provider ... R030 critical lane: 12 critical alerts offered to a 3 s provider -> rejected 3
+ok
+test execute::reaudit030_tests::r030_guarantee_contained_hook_kills_detached_term_ignoring_descendant ... R030 containment: result (Uncertain, "action timeout, cancellation or invalid pipe") after 1.791866055s; detached TERM-ignoring descendant alive 700 ms later: false
+ok
+test execute::reaudit030_tests::r030_guarantee_critical_channels_do_not_serialize_behind_a_hung_provider ... R030 critical lane: second critical channel receipt after Some(10.493485ms) while first provider hangs 8 s
+ok
+test policy::reaudit030_tests::r030_characterize_accepted_but_stalled_request_is_not_resubmitted_automatically ... R030 accepted-stalled: requests=1 unconfirmed_events=1 pages=1 over 30 min
+R030 accepted-stalled: requests after operator retry=1
+ok
+test policy::reaudit030_tests::r030_characterize_budget_bounds_and_critical_lane_cap ... R030 critical alerts offered every 6 s for one hour: delivered=60
+
+thread 'policy::reaudit030_tests::r030_characterize_budget_bounds_and_critical_lane_cap' panicked at src/reaudit030/policy_reaudit030.rs:203:5:
+assertion failed: sent <= 12
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test policy::reaudit030_tests::r030_guarantee_emergency_initiated_terminal_failure_escalates ... R030 escalation duration-then-LB: requests=20 terminal_failures=4 escalations=3 series=Some(4) over 15 min of continued LB
+R030 escalation LB-initiated: requests=16 terminal_failures=3 escalations=3 series=Some(4) over 15 min of continued LB
+ok
+test policy::reaudit030_tests::r030_guarantee_new_boot_critical_alert_not_suppressed_by_old_history ... R030 post-boot suppression: boot-1 pages sent=12; new boot +80 s pages=1; +30 min pages=1
+ok
+test policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_not_suppressed_by_earlier_critical_alert ... R030 critical cooldown: capability alert pages=1 at 20 s; requests=5; terminal failure at Some(48000) ms emitted pages=1
+ok
+test policy::reaudit030_tests::r030_guarantee_terminal_failure_alert_survives_preceding_outage_page ... R030 outage page then terminal failure: outage pages=1; terminal at Some(48000) ms pages=1
+ok
+
+failures:
+
+failures:
+    policy::reaudit030_tests::r030_characterize_budget_bounds_and_critical_lane_cap
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 47 filtered out; finished in 2.81s
+
+error: test failed, to rerun pass `--bin nut-guardian`

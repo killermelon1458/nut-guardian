@@ -1,0 +1,20 @@
+test_email_and_push_use_mock_providers (test_deploy.Adapters.test_email_and_push_use_mock_providers) ... ok
+test_trial_uses_a_separate_fixed_socket_and_no_poweroff_executable (test_deploy.Adapters.test_trial_uses_a_separate_fixed_socket_and_no_poweroff_executable) ... ok
+test_blocked_or_failed_durable_sync_does_not_deliver_late_shutdown (test_deploy.Integration.test_blocked_or_failed_durable_sync_does_not_deliver_late_shutdown) ... ok
+test_daemon_rotates_telemetry_in_isolation (test_deploy.Integration.test_daemon_rotates_telemetry_in_isolation) ... ok
+test_external_nut_fsd_is_reported_without_a_control_command (test_deploy.Integration.test_external_nut_fsd_is_reported_without_a_control_command) ... ok
+test_hung_contained_preparation_hook_cannot_delay_emergency_commit (test_deploy.Integration.test_hung_contained_preparation_hook_cannot_delay_emergency_commit) ... ok
+test_installer_top_level_paths_idempotency_and_upgrade_rollback (test_deploy.Integration.test_installer_top_level_paths_idempotency_and_upgrade_rollback) ... ok
+test_invalid_service_profile_fails_visibly_even_with_old_fallback (test_deploy.Integration.test_invalid_service_profile_fails_visibly_even_with_old_fallback) ... ok
+test_live_daemon_with_fake_nut_and_restart (test_deploy.Integration.test_live_daemon_with_fake_nut_and_restart) ... ok
+test_new_boot_uses_disk_only_and_preserves_history_for_diagnostics (test_deploy.Integration.test_new_boot_uses_disk_only_and_preserves_history_for_diagnostics) ... ok
+test_operator_reconciles_uncertainty_without_granting_recovery_ownership (test_deploy.Integration.test_operator_reconciles_uncertainty_without_granting_recovery_ownership) ... ok
+test_transient_unit_contains_detached_and_double_fork_descendants (test_deploy.Integration.test_transient_unit_contains_detached_and_double_fork_descendants) ... ok
+test_unavailable_host_protection_keeps_requested_policy_and_notification (test_deploy.Integration.test_unavailable_host_protection_keeps_requested_policy_and_notification) ... ok
+test_bash_exports_expansion_and_silent_python_email_notify (test_notification_shell.ShellEmailAdapter.test_bash_exports_expansion_and_silent_python_email_notify) ... ok
+test_fixed_system_provider_command_uses_only_configured_adapter (test_notification_shell.SocketNotifier.test_fixed_system_provider_command_uses_only_configured_adapter) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 8.956s
+
+OK

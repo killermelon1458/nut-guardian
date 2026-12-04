@@ -1,0 +1,48 @@
+verified commit: 02d7f6d22b9257d3c6b200342d7f71093f099979
+   Compiling nut-guardian v0.3.1 (/tmp/claude-1000/s/860192178294/scratchpad/r031/accept-rust)
+warning: constant `MIN` is never used
+ --> src/accept031/policy_accept031.rs:9:7
+  |
+9 | const MIN: u64 = 60_000;
+  |       ^^^
+  |
+  = note: `#[warn(dead_code)]` on by default
+
+warning: function `pages` is never used
+  --> src/accept031/policy_accept031.rs:73:4
+   |
+73 | fn pages(decision: &Decision) -> usize {
+   |    ^^^^^
+
+warning: `nut-guardian` (bin "nut-guardian" test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.21s
+     Running unittests src/main.rs (target/debug/deps/nut_guardian-76ab2795178df4b2)
+
+running 4 tests
+test policy::accept031_tests::a031_characterize_duration_commit_then_lb_retry_timing ... A031 duration-then-LB(at 120 s) rejection: requests_at=[30, 34, 38, 42, 46, 120, 124, 128, 132, 136, 420, 424, 428, 432, 436, 720, 724, 728, 732, 736] escalations_at=[120, 420, 720]
+ok
+test policy::accept031_tests::a031_characterize_persistent_series_bounded_over_one_hour ... A031 1 h LB permanent rejection: requests=61 terminal_failures=12 terminal_pages=12 series=Some(13)
+ok
+test policy::accept031_tests::a031_guarantee_lb_initiated_rejection_retried_within_lb_runtime ... A031 LB-initiated rejection: LB onset=10s requests_at=[10, 14, 18, 22, 26, 310, 314, 318, 322, 326, 610, 614, 618, 622, 626] escalations_at=[310, 610] first_series_end=Some(26) first_retry=Some(310)
+
+thread 'policy::accept031_tests::a031_guarantee_lb_initiated_rejection_retried_within_lb_runtime' panicked at src/accept031/policy_accept031.rs:105:5:
+first automatic retry after terminal failure later than LB runtime (120 s): Some(310)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test policy::accept031_tests::a031_guarantee_terminal_failure_page_survives_capability_flapping ... A031 capability flapping: capability_pages=60 then terminal_failure_pages=0 rate_limited_events=2
+
+thread 'policy::accept031_tests::a031_guarantee_terminal_failure_page_survives_capability_flapping' panicked at src/accept031/policy_accept031.rs:173:5:
+assertion `left == right` failed: terminal failure page suppressed by shared protection budget
+  left: 0
+ right: 2
+FAILED
+
+failures:
+
+failures:
+    policy::accept031_tests::a031_guarantee_lb_initiated_rejection_retried_within_lb_runtime
+    policy::accept031_tests::a031_guarantee_terminal_failure_page_survives_capability_flapping
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.42s
+
+error: test failed, to rerun pass `--bin nut-guardian`

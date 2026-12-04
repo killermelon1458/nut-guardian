@@ -1,0 +1,32 @@
+idle: DISPATCH_DELTA_MS 47.4 OK 
+idle: DISPATCH_DELTA_MS 47.6 OK 
+idle: DISPATCH_DELTA_MS 46.7 OK 
+idle: DISPATCH_DELTA_MS 47.3 OK 
+idle: DISPATCH_DELTA_MS 47.4 OK 
+idle: DISPATCH_DELTA_MS 47.4 OK 
+idle: DISPATCH_DELTA_MS 47.6 OK 
+idle: DISPATCH_DELTA_MS 47.7 OK 
+idle: DISPATCH_DELTA_MS 47.1 OK 
+idle: DISPATCH_DELTA_MS 47.8 OK 
+load(32 spinners): DISPATCH_DELTA_MS 57.2 OK 
+load(32 spinners): DISPATCH_DELTA_MS 50.8 OK 
+load(32 spinners): DISPATCH_DELTA_MS 58.2 OK 
+load(32 spinners): DISPATCH_DELTA_MS 47.8 OK 
+load(32 spinners): DISPATCH_DELTA_MS 15.3 OK 
+load(32 spinners): DISPATCH_DELTA_MS 29.4 OK 
+load(32 spinners): DISPATCH_DELTA_MS 46.7 OK 
+load(32 spinners): DISPATCH_DELTA_MS 39.4 OK 
+load(32 spinners): DISPATCH_DELTA_MS 54.8 OK 
+load(32 spinners): DISPATCH_DELTA_MS 46.1 OK 
+during parallel release build: DISPATCH_DELTA_MS 45.8 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.1 OK 
+during parallel release build: DISPATCH_DELTA_MS 47.2 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.9 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.1 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.8 OK 
+during parallel release build: DISPATCH_DELTA_MS 45.6 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.3 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.5 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.2 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.4 OK 
+during parallel release build: DISPATCH_DELTA_MS 46.5 OK 

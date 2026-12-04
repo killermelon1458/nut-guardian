@@ -1,0 +1,6 @@
+FMT_OK
+    Checking nut-guardian v0.3.1 (/tmp/claude-1000/s/860192178294/scratchpad/r031/proj)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.59s
+test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+    Finished `release` profile [optimized] target(s) in 37.66s
+e6c6cc971474caed11f980340b9cda752c44bbda076447af97d83aa78e840983  target/release/nut-guardian

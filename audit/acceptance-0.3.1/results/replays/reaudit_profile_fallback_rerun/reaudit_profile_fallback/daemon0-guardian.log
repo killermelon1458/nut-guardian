@@ -1,0 +1,21 @@
+1796409362797 Warning state_unavailable rule=- incident=- action=- id=- "no previous safety state was found"
+1796409362797 Info started rule=- incident=- action=- id=- {"mode":"host_shutdown","version":"0.3.1"}
+1796409362798 Info communication_healthy rule=- incident=- action=- id=- null
+1796409364798 Critical capability_unavailable rule=- incident=- action=- id=- "broker identity or root-owned socket unavailable"
+1796409364798 Info capability_available rule=- incident=- action=- id=- null
+1796409364798 Info capability_available rule=- incident=- action=- id=- null
+1796409364798 Info capability_available rule=- incident=- action=- id=- null
+1796409364798 Info rule_activated rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52399529-1 action= id=- null
+1796409366798 Critical rule_activated rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action= id=- null
+1796409366798 Info rule_recovered rule=confirm_online incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52399529-1 action= id=- null
+1796409366798 Critical shutdown_committed rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action=emergency id=- {"emergency":true,"mode":"host_shutdown","protective_deadline_boot_ms":52401529}
+1796409366798 Info phase rule=- incident=- action=- id=- null
+1796409366798 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-3 null
+1796409366798 Critical notification_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action=page id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-4 "handed to provider worker"
+1796409368798 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-3 null
+1796409368798 Warning action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-3 "host broker requires the dedicated nut-guardian account"
+1796409368798 Critical action_result rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action=page id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-4 "notification adapter acknowledged submission; downstream delivery unverified"
+1796409371799 Critical action_dispatched rule=low_battery incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52401529-2 action=emergency id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52406529-5 null
+1796409371799 Critical shutdown_request_started rule=- incident=- action=- id=93be944f-2af8-497a-81bf-ecf25f53a6c3-52406529-5 null
+1796409371799 Warning rule_activated rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52406530-6 action= id=- null
+1796409371799 Warning message rule=utility_lost incident=93be944f-2af8-497a-81bf-ecf25f53a6c3-52406530-6 action=loss_message id=- "Utility power lost"
