@@ -164,6 +164,38 @@ class Integration(unittest.TestCase):
         self.assertTrue(observed["state"]["previous_boot"]["committed"])
         self.assertIsNone(observed["state"]["outage_ms"])
 
+    def test_operator_reconciles_uncertainty_without_granting_recovery_ownership(self):
+        _, stop = self.start_daemon()
+        initial = self.wait_status(lambda status: status["power"] == "online"
+                                   and status["durability"]["durable_generation"] >= status["state"]["generation"])
+        stop()
+        files = [self.directory / "state" / name for name in ("state.json", "state.backup.json")]
+        clock = initial["boot_ms"]
+        for file in files:
+            state = json.loads(file.read_text())
+            state["workloads"]["fixture"] = {"ownership": "uncertain", "attempts_ms": [clock],
+                "locked_ms": clock, "observing_until_ms": None, "pending": None, "running": None,
+                "attempt_total": 1}
+            file.write_text(json.dumps(state))
+        safety = self.directory / "run/safety.json"
+        safety.unlink()
+        _, stop = self.start_daemon()
+        self.wait_status(lambda status: status["state"]["workloads"].get("fixture", {}).get("ownership") == "uncertain")
+        cli = [BINARY, "--config", self.profile, "--runtime", self.directory / "run"]
+        subprocess.run([*cli, "reconcile-ownership", "fixture"], check=True)
+        resolved = self.wait_status(lambda status: status["state"]["workloads"]["fixture"]["ownership"] == "unowned")
+        self.assertIsNotNone(resolved["state"]["workloads"]["fixture"]["locked_ms"])
+        stop()
+        for path in [*files, safety]:
+            path.unlink()
+        self.start_daemon()
+        lost = self.wait_status(lambda status: status["state"]["uncertain_start"])
+        self.assertEqual(lost["mode"], "dry_run")
+        self.assertFalse(lost["state"]["workloads"])
+        subprocess.run([*cli, "acknowledge-state-loss"], check=True)
+        acknowledged = self.wait_status(lambda status: not status["state"]["uncertain_start"])
+        self.assertFalse(acknowledged["state"]["workloads"])
+
     def test_rejected_service_profile_falls_back_without_using_its_actions(self):
         safe = self.directory / "safe.toml"
         safe.write_text(self.profile.read_text())

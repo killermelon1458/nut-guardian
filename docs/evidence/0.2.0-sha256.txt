@@ -1,0 +1,4 @@
+142eeeab21facb2f484066ac33e2b47f10a7a503b0fc6acd9177fbe0c64f5d00  nut-guardian-aarch64-musl
+cafdbdd145d9712ed17f5405fdc32aaa917a94eabc644f1c2791eb3b12be6003  nut-guardian-armv6-musl
+efb08a205f63d704a997216c9c70aad0b787f74a5e827350e94c8ef3771bde40  nut-guardian-x86_64-gnu
+7ea562dd1630ca028e26461844335d6c2d52979fa807aa3093e458a573ff9d26  nut-guardian-x86_64-musl

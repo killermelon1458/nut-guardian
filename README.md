@@ -38,4 +38,6 @@ repository-owned unit and release executable. Use one installation scope.
 - [Hook outcomes and recovery behavior](docs/RECOVERY.md)
 - [Audible alarm qualification](docs/BEEPER.md)
 - [Obtuse UPS load investigation](docs/LOAD-INVESTIGATION.md)
-- [Obtuse deployment and qualification results](docs/QUALIFICATION.md)
+- [Obtuse 0.2.0 qualification](docs/QUALIFICATION-0.2.0.md)
+- [Independent audit remediation matrix](docs/AUDIT-REMEDIATION.md)
+- [Historical 0.1.0 qualification](docs/QUALIFICATION.md)

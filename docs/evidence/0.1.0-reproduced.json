@@ -1,0 +1,43 @@
+{
+  "fsync": {
+    "commit": {
+      "arrival_minus_t0": 46044,
+      "record_boot_ms_minus_t0": 30004,
+      "rule": "sustained_outage"
+    },
+    "fsync_delay_ms": 8000,
+    "guarantee": "shutdown request is not delayed by slow persistence",
+    "held": false
+  },
+  "new_boot": {
+    "boots": [
+      {
+        "commits_on_healthy_OL": 1,
+        "persisted_committed": true,
+        "persisted_outage_ms": 27619563,
+        "rules": [
+          "shutdown_deadline"
+        ]
+      },
+      {
+        "commits_on_healthy_OL": 1,
+        "persisted_committed": true,
+        "persisted_outage_ms": 27627565,
+        "rules": [
+          "shutdown_deadline"
+        ]
+      },
+      {
+        "commits_on_healthy_OL": 1,
+        "persisted_committed": true,
+        "persisted_outage_ms": 27635567,
+        "rules": [
+          "shutdown_deadline"
+        ]
+      }
+    ],
+    "guarantee": "a reboot on restored utility power does not commit a new shutdown",
+    "held": false,
+    "initial_commits": 1
+  }
+}

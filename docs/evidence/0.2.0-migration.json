@@ -1,0 +1,8 @@
+{
+  "old_version": "0.1.0",
+  "upgraded_to": "0.2.0",
+  "rolled_back_to": "0.1.0",
+  "same_boot_outage_preserved": true,
+  "v1_state_backward_readable": true,
+  "hardware_commands": false
+}
