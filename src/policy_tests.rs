@@ -1075,7 +1075,7 @@ fn per_provider_safety_capacity_keeps_commitment_and_terminal_notices_distinct()
             .push(channel.into());
     }
     let mut eng = Engine::new(&config, state());
-    let (notice_count, names) = |d: &Decision| -> (usize, Vec<String>) {
+    let notice_count = |d: &Decision| -> (usize, Vec<String>) {
         let names: Vec<_> = d
             .effects
             .iter()
