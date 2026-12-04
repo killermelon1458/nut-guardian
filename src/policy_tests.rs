@@ -1006,3 +1006,47 @@ fn critical_notifications_share_an_action_but_not_event_cooldowns() {
         1
     );
 }
+
+#[test]
+fn hourly_emergency_rejections_remain_bounded_with_separate_notice_cadence() {
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    config.shutdown.failure_notify = vec!["page".into()];
+    config.actions.insert(
+        "page".into(),
+        Action::Notify {
+            command: hook_def(false).command,
+            template: String::new(),
+            retries: 0,
+        },
+    );
+    let mut eng = Engine::new(&config, state());
+    let mut series = Vec::new();
+    let mut sent = Vec::new();
+    let mut pages = Vec::new();
+    for sec in 0..=3600 {
+        let decision = observe(&mut eng, sec, Some("OB LB"), Some("10"));
+        if event(&decision, "shutdown_escalation") {
+            series.push(sec);
+        }
+        for effect in decision.effects {
+            if matches!(effect.kind, EffectKind::Shutdown { .. }) {
+                sent.push(sec);
+                eng.receipt(Receipt {
+                    id: effect.id,
+                    pick: effect.pick,
+                    workload: None,
+                    recovery: false,
+                    outcome: Outcome::Failed,
+                    alarm: false,
+                    detail: "mock reachable rejection".into(),
+                });
+            } else if matches!(effect.kind, EffectKind::Notify) {
+                pages.push(sec);
+            }
+        }
+    }
+    assert!(series[0] < 30 && series.len() > 20);
+    assert!(sent.len() <= 475 && sent.windows(2).all(|w| w[1] - w[0] >= 2));
+    assert!(pages.len() <= 12 && pages.windows(2).all(|w| w[1] - w[0] >= 300));
+}

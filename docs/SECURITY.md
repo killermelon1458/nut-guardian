@@ -78,3 +78,25 @@ unprivileged transient mechanism uses the manager's identity, rejects
 mismatched uid/gid and cannot undo an operation already delegated to
 another service or host. Privileged hooks and externally delegated work
 need their own independently reviewed containment.
+
+## 0.3.2 system notifier isolation
+
+The two armed-system notifier workers use distinct PID 1 DynamicUser
+identities and empty supplementary-group directives. The source owner
+projects four SMTP settings and Guardian's selected email recipient,
+or the two Pushover API settings, to a root-only volatile directory.
+`LoadCredential=` presents only the corresponding bundle to each worker
+as a private systemd-managed projection. The worker does not mount or
+shell-source the owner's shared files. The installed 255.4 guest
+presented root-owned mode-0440 credentials readable to the service
+identity; the adapter permits this only for the exact provider file
+inside `CREDENTIALS_DIRECTORY`. Ordinary user runtime loading and
+credential ownership checks are unchanged.
+
+No worker joins docker, sudo, libvirt, adm or other owner groups.
+RestrictAddressFamilies and cgroup IP ACLs remove Unix socket creation
+and block private address ranges, with explicit DNS stub exceptions.
+This is neither a provider-specific public IP allowlist nor a firewall
+substitute on kernels that lack the required cgroup BPF support.
+Production provisioning requires separate authorization. See
+[physical procedure 6](PHYSICAL-QUALIFICATION-0.3.2.md).

@@ -88,7 +88,7 @@ declare -a targets=("$installed_binary" "$installed_unit")
 declare -a inputs=(binary unit) modes=(0755 0644)
 # Install optional adapters and operational references with the same ownership,
 # backups and rollback as the executable. These adapters are inactive by default.
-assets=(tools/notify.py tools/notify_socket.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md docs/OWNER-QUALIFICATION.md docs/OBTUSE-NOTIFICATIONS.md docs/VM-QUALIFICATION-0.3.1.md)
+assets=(tools/notify.py tools/notify_socket.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md docs/OWNER-QUALIFICATION.md docs/OBTUSE-NOTIFICATIONS.md docs/VM-QUALIFICATION-0.3.1.md docs/PHYSICAL-QUALIFICATION-0.3.2.md)
 "${root[@]}" install -d -m 0755 "$binary_dir/docs"
 for input in "${assets[@]}"; do
     basename=${input##*/}

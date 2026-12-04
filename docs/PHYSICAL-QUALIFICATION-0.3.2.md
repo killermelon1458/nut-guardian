@@ -1,0 +1,258 @@
+# Obtuse physical qualification and selected recovery
+
+**Owner policy, 2026-12-04.** Obtuse uses manual recovery after
+graceful host shutdown. Guardian does not command the downstream smart
+switch or intentionally interrupt UPS output. With utility restored and
+UPS output still energized, Obtuse can remain off indefinitely. The
+owner can power-cycle the downstream switch, allowing BIOS power-on
+after AC restoration to act. If UPS output itself drops, a later output
+restoration must also restore the switch's downstream output before the
+BIOS can boot the host. Verify that the switch resumes ON after an
+upstream outage (or can be reached and turned on), that its control
+network remains reachable when needed, and that the BIOS policy actually
+starts Obtuse. Console access or a local person is the fallback. Accepted
+manual availability is sufficient for an attended graceful-shutdown
+qualification, independently of automated restoration.
+
+| Recovery strategy | Availability and qualification |
+| --- | --- |
+| `host_recovery = "manual"` | Guardian can request graceful host shutdown through the separately approved broker. The operator restores power or starts the host. This is the default and selected Obtuse strategy. |
+| `host_recovery = "ups_managed"` | A qualified native NUT controller would request late UPS output interruption and restore output after utility returns. This integration is deferred. Guardian rejects this choice with an armed host profile. The whole UPS load and downstream infrastructure are affected. |
+| `host_recovery = "external"` | An independent controller, or equipment's normal boot-on-power behavior, supplies recovery. Guardian reports the selected strategy and issues no controls. Availability depends on the external mechanism. Relic expects natural boot when the UPS supplies power again. |
+
+## Installed NUT behavior and physical limits
+
+Obtuse has Ubuntu NUT 2.8.1-3.1ubuntu2, `usbhid-ups` and
+`apc550@127.0.0.1`. The native monitor is masked. The installed
+`/usr/lib/systemd/system-shutdown/nutshutdown` checks `upsmon -K` and
+runs `upsdrvctl shutdown` only if the configured POWERDOWNFLAG is valid.
+Primary-mode upsmon FSD establishes a shutdown sequence and a flag for
+that late hook. FSD can persist in the data server until restarted.
+Do not use it as a reversible power-transfer test. The package can
+optionally wait and reboot to handle a power-return race. No such option
+was enabled here. Normal Guardian host-mode requests use PID 1 and never
+set FSD or create POWERDOWNFLAG.
+
+Read-only discovery lists `shutdown.reboot`, `load.off.delay` and
+`driver.killpower`, as well as other commands. The absence of an
+advertised `shutdown.return` is not conclusive. NUT 2.8.1 usbhid-ups
+tries return, then reboot, then delayed off in its driver shutdown path.
+The APC HID mapping includes Back-UPS ES delayed shutdown and reboot.
+A protocol acknowledgment does not prove that this firmware interrupts or
+restores output as intended. [NUT 2.8.1 driver](https://github.com/networkupstools/nut/blob/v2.8.1/drivers/usbhid-ups.c#L824-L846) · [APC mapping](https://github.com/networkupstools/nut/blob/v2.8.1/drivers/apc-hid.c#L409-L430)
+
+Utility may return before commitment, during OS shutdown, or after the
+output drops. In the first case no commitment is needed if the rule
+clears and policy permits cancellation. After commitment the application
+does not cancel PID 1 shutdown. With continuous output neither BIOS AC
+recovery nor a normal reboot is implied. A depleted battery can cut
+power before applications flush. Size thresholds from observed
+load, usable battery duration, worst-case workload shutdown time and
+a reserve. Keep the existing **30 seconds** as the provisional outage
+threshold. The suspicious 7% reported load and runtime remain advisory.
+
+## 1. Controlled Obtuse reboot
+
+**Independent first gate.** Verify an owner-approved maintenance window,
+console access, and the current observed safeguards. Capture a pre-boot
+ID and status using these commands. Only the owner-approved host session
+then issues the reboot.
+
+```sh
+app="$HOME/.local/libexec/nut-guardian/nut-guardian"
+runtime="$XDG_RUNTIME_DIR/nut-guardian"
+cat /proc/sys/kernel/random/boot_id
+"$app" --runtime "$runtime" status --json
+systemctl --user is-enabled nut-guardian.service
+systemctl is-enabled nut-monitor.service
+sudo systemctl reboot
+```
+
+Keep the verified installer backup and a local recovery path. This
+procedure causes only a host reboot and does not qualify UPS output or
+the smart switch.
+
+## 2. Post-boot service and telemetry
+
+**After 1, or independently read-only on the running host.**
+
+```sh
+cat /proc/sys/kernel/random/boot_id
+loginctl show-user obtuse -p Linger
+systemctl --user show nut-guardian.service -p ActiveState -p ActiveEnterTimestamp -p WatchdogTimestamp
+journalctl --user -b -u nut-guardian.service -n 30 --no-pager
+upsc apc550@127.0.0.1 ups.status
+"$HOME/.local/libexec/nut-guardian/nut-guardian" --runtime "$XDG_RUNTIME_DIR/nut-guardian" status --json
+```
+
+Confirm a changed boot ID after reboot, fresh OL samples, advancing
+watchdog, live alerts, and simulated shutdown. Historical commitment is
+diagnostic. Any current missing or degraded evidence should be explained
+before physical tests.
+
+## 3. Wiring repair and utility transfer observation
+
+**Independent electrical prerequisite for 4, 5 (if an outage is
+needed), 9 and 10.** A qualified electrician repairs and checks the
+grounding fault, transfer arrangement and outlet protection. Do not
+use the UPS to compensate for a wiring fault. Before approved utility
+transfer, leave Guardian simulated and arrange local supervision,
+independent outlet observation, a way to restore utility promptly, and
+a console poweroff plan. Run a read-only watcher during transfer:
+
+```sh
+while sleep 2; do
+  date -Is
+  upsc apc550@127.0.0.1 ups.status
+  upsc apc550@127.0.0.1 battery.charge
+done
+```
+
+Compare actual OL and OB times against transfer observations. Restore
+utility immediately if communications fail unexpectedly, electrical
+warnings occur, or the host loses output early. Verify restoration and
+logs before scheduling a longer test.
+
+## 4. Battery performance qualification
+
+**After 3 and with independent instrumentation.** Use an approved,
+measured representative load, monitor UPS output and battery status,
+and time transitions using the same watcher plus a known independent
+AC load meter. Prefer an isolated/test load or a controlled shutdown
+with backup and console protection. Record the usable interval to the
+first agreed stop condition, the actual workload flush/stop time, and a
+reserve before unexpected battery loss. Stop on early LB, unstable
+output, abnormal temperature/alarm or loss of visibility. Restore
+utility immediately and allow recharge between trials. Never treat this
+unit's load/runtime estimates as calibrated limits.
+
+## 5. Audible alarm control
+
+**Read-only discovery independent. A transfer trial follows 3 if needed.**
+Use `upscmd -l apc550@127.0.0.1` and
+`upsc apc550@127.0.0.1 ups.beeper.status`. Approve only this kind of
+dedicated local user in the root-controlled `upsd.users` for hardware
+that advertises both commands:
+
+```ini
+[guardian-beeper]
+    password = <owner-provisioned-private-value>
+    instcmds = beeper.mute
+    instcmds = beeper.enable
+```
+
+Do not add SET, FSD, wildcard commands, aliases, or output-control
+permissions. Enable or reload authorization only in a separately
+approved NUT maintenance step. Start with an attended enable/restoration
+check. For the owner-approved routine-alarm trial use the interactive
+password prompt rather than command-line secrets:
+
+```sh
+upscmd -u guardian-beeper apc550@127.0.0.1 beeper.mute
+upsc apc550@127.0.0.1 ups.beeper.status
+upscmd -u guardian-beeper apc550@127.0.0.1 beeper.enable
+```
+
+Record the prior reported state and actual audible result. Relic's
+example assigns mute to confirmed ordinary battery operation and enable
+to critical warnings where supported. Firmware may ignore a command,
+lack readback or mute all alarms, including critical ones. In that case
+use a safe verified hardware setting and leave Guardian unmanaged.
+Never induce an electrical fault to test a warning.
+
+## 6. Production credential delegation
+
+**Independent approval before system migration with live providers.**
+Review the root-owned socket and service templates, the actual dynamic
+UIDs, effective overrides, and cgroup IP filters. With the root-controlled
+release already staged, the authorized credential owner runs:
+
+```sh
+./deploy/delegate-notification-credentials.sh
+sudo install -m 0644 deploy/notifier/*.socket deploy/notifier/*@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start nut-guardian-notify-pushover.socket nut-guardian-notify-email.socket
+```
+
+The projector reads each authoritative source under its owner UID and
+pipes only the needed provider fields to mode-0600, root-owned files in
+`/run`. PID 1 gives each distinct DynamicUser only its own credential
+bundle. Root-only files disappear on reboot. Re-provision before enabling
+delivery after reboot, or request separate approval for a reviewed boot
+projection service. Missing projections degrade the relevant capability
+with bounded outbox deferral. No shared file is mounted in a worker.
+
+systemd cgroup enforcement denies loopback, link-local, RFC1918, carrier
+NAT and private IPv6 destinations, except the designated resolver stub
+addresses 127.0.0.53/54. Unix sockets cannot be newly opened by the
+worker. This is private-network exclusion on kernels that enforce the IP
+filter, not a strict provider destination allowlist. Public addresses
+may change, and routed infrastructure on public ranges is not excluded.
+A private SMTP relay is intentionally blocked. Before production,
+verify these controls, DNS and one owner-approved delivery per
+provider in the actual worker sandbox.
+
+## 7. User-to-system migration and rollback
+
+**After the intended observability prerequisites and, for armed mode, 8
+and distinct owner approval.** Copy the current operator profile into a
+separately reviewed target file and compare endpoint, rule/action names,
+alert budgets and capabilities. Never arm the source observation service.
+While utility and communications are stable, use:
+
+```sh
+./deploy/migrate.sh to-system /absolute/path/to/reviewed-system.toml host_shutdown
+# For a system observation-only rehearsal choose observation as the last argument.
+# To restore the original owner profile:
+./deploy/migrate.sh to-user /home/obtuse/.config/nut-guardian/guardian.toml observation
+```
+
+The tool rejects an active outage, failure of communications, pending
+protective commitment or notification handoff, a different UPS, and an
+already enabled/active destination. It saves both state layers, moves the
+newest safe same-boot snapshot, prevents concurrent runtime ownership,
+and restores the original service on injected startup failure. It keeps
+the source disabled after successful replacement. Check both managers
+and the active status before enabling any effects.
+
+## 8. Harmless production broker qualification
+
+**Independent of physical power transfer.** Use procedure 4 in
+[Owner Qualification](OWNER-QUALIFICATION.md) after separate root
+installation approval. Install and start only the three trial units,
+verify `nut-guardian-broker-trial-client.service` succeeds, and verify
+an unrelated process with the same UID is denied. Preserve journal
+evidence before stopping/removing trial sockets and units. The harmless
+trial cannot power off the host.
+
+## 9. Graceful host shutdown
+
+**After 1–4, 6–8, console and workload review, and explicit activation
+approval.** Verify manual recovery assumptions first, including the
+smart switch's restore setting and the BIOS AC restore policy. Owner
+authorizes installing and starting the real broker socket, then uses
+procedure 7 with the armed system policy. Confirm both alert endpoints
+and live host capability in `status --json`. Perform only the
+supervised, approved utility-transfer event. Timestamp commitment,
+last workload exit and verified OS halt, and check that UPS output
+remains available. Restore utility and use the approved local or
+downstream switch recovery only after confirming graceful halt.
+If there is an unsafe result, restore utility, use the console, and
+return to the validated observation profile after recovery. Do not
+treat broker acceptance as evidence of actual host shutdown.
+
+## 10. UPS output interruption and unattended restoration
+
+**Separate deferred capability. This is not a gate for Obtuse manual
+recovery.** Owner must approve a dedicated test load and the native
+primary upsmon model, including who owns FSD and the late hook.
+Validate `POWERDOWNFLAG` location and permissions, ensure exactly one
+controller, and establish expected measuring points at the UPS output,
+switch output, utility input and BIOS. Only a separately validated
+native-controller procedure can arm the output path. Observe actual
+output interruption, startup delay, return before/during shutdown,
+and subsequent stable boot on a non-production load. Compare the
+installed fallback semantics with measured results. There is no
+qualified 0.3.2 power-control command to run on Obtuse.
+
+[Additional Relic context](BEEPER.md) · [Independent acceptance review](../audit/acceptance-0.3.1/REPORT.md)

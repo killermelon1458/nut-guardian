@@ -79,7 +79,10 @@ class SocketNotifier(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             credentials = root / "private"
-            credentials.touch(mode=0o600)
+            credentials.write_text(json.dumps({
+                "NOTIFY_PUSHOVER_APP_TOKEN": "fixture", "NOTIFY_PUSHOVER_MALACHI_USER_KEY": "fixture"
+            }))
+            credentials.chmod(0o600)
             adapter = root / "mock.py"
             adapter.write_text("""
 import json, sys

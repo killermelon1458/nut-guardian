@@ -67,3 +67,20 @@ For 0.3.0 hardware qualification, explicitly set `beeper = "live"` under
 `beeper = "simulated"` for approved test fixtures. Shipped production
 profiles do not acquire new live alarm privileges on upgrade. See the
 [owner qualification procedures](OWNER-QUALIFICATION.md).
+
+## Relic availability policy (owner decision, 2026-12-04)
+
+The 0.3.2 Relic example prioritizes Pi-hole while the shared router and
+ONT remain powered. Host shutdown and UPS output control are disabled.
+The owner accepts the possibility of abrupt battery exhaustion. Relic
+should start normally when its power returns. The example includes
+live monitoring, distinct notification actions and startup hooks,
+minimal event storage, ordinary battery alarm conditioning and
+critical warning restoration. Delivery and alarm modes default off
+until local sources and hardware are qualified. If later switching to
+graceful host shutdown apply a separately reviewed policy, leaving UPS
+output control disabled until physically qualified.
+
+The beeper trial and minimum NUT privileges are detailed in
+[physical procedure 5](PHYSICAL-QUALIFICATION-0.3.2.md). No hardware alarm
+commands were issued during 0.3.2 implementation.

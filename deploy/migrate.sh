@@ -143,7 +143,10 @@ if "${from_root[@]}" test -f "$from_state/initialized"; then
     "${from_root[@]}" cat "$from_state/initialized" > "$backup/source.initialized"
     "${to_root[@]}" install -m0600 "${state_owner[@]}" "$backup/source.initialized" "$to_state/initialized"
 fi
-"${to_root[@]}" rm -f -- "$to_run/safety.json" "$to_run/safety-journal.json"
+"${to_root[@]}" install -d -m0700 "${state_owner[@]}" "$to_run"
+for file in safety.json safety-journal.json; do
+    "${to_root[@]}" install -m0600 "${state_owner[@]}" "$backup/selected.state" "$to_run/$file"
+done
 "$repo/deploy/install.sh" "$scope" --mode "$mode" --profile "$profile"
 "${to[@]}" is-active --quiet "$unit"
 if "${from[@]}" is-active --quiet "$unit"; then false; fi

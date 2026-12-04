@@ -173,3 +173,52 @@ Retries use the original commitment, retain recovery inhibition and never
 extend the protective deadline. Accepted requests are monitored for
 unconfirmed progress and are not automatically repeated just because
 low battery persists.
+
+## 0.3.2 recovery, emergency retry and notifications
+
+`host_recovery` defaults to `"manual"`. Use `"external"` to describe
+an independent recovery mechanism. Neither mode implements remote
+power control. `"ups_managed"` is a deferred strategy and cannot be
+armed. See [physical qualification](PHYSICAL-QUALIFICATION-0.3.2.md).
+
+`[shutdown]` now treats fresh emergency evidence separately.
+`emergency_retry_secs = 2` is the interval inside a series with
+`emergency_attempts = 5`. After terminal failure, fresh low battery can
+open another series after `emergency_cooldown_secs = 10`, with doubling
+backoff capped by `emergency_max_backoff_secs = 30`. Ordinary terminal
+failure requires ongoing battery operation and
+`ordinary_terminal_retry_secs = 300`. The 0.3.1
+`persistent_emergency_retry_secs` key is accepted as a compatibility
+alias for the ordinary interval and no longer controls emergencies.
+`retry_on_authorization_recovery` defaults to true. The incident,
+current series timing, original commitment and recovery inhibition
+persist across a process restart. An accepted request is not
+automatically repeated. Terminal failure remains logged each series,
+while repeated pages for the same commitment are limited to one
+per five minutes.
+
+Enable optional lifecycle alerts by explicitly listing existing
+notification action IDs. They are not activated by package upgrade.
+For example, in a reviewed profile with event-specific push and email
+actions:
+
+```toml
+[lifecycle_notifications]
+startup = ["push_startup", "email_startup"]
+previous_commitment = ["push_previous_commitment", "email_previous_commitment"]
+preparation = ["push_preparation", "email_preparation"]
+commitment = ["push_commitment", "email_commitment"]
+utility_restored = ["push_utility_restored", "email_utility_restored"]
+protection_restored = ["push_protection_restored", "email_protection_restored"]
+```
+
+Use normal `kind = "notify"` definitions with per-provider arguments
+and a message such as `{host} {rule}: {snapshot}`. Failure notification
+IDs remain in `shutdown.failure_notify`. For an existing profile, avoid
+adding duplicate policy-level and lifecycle notices for the same event.
+Startup pages occur once per boot once fresh observations are available
+or the initial 10-second wait expires. They carry current UPS evidence,
+capability state and previous boot context. Historical commitment is not
+proof of the shutdown cause or unattended recovery. Commitment pages
+label simulated versus real effect, and receipt does not attest that
+poweroff completed. All deliveries use the non-blocking provider path.

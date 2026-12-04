@@ -160,6 +160,10 @@ pub struct State {
     #[serde(default)]
     shutdown_alert_runs: Vec<u64>,
     #[serde(default)]
+    authorization_alert_runs: Vec<u64>,
+    #[serde(default)]
+    low_battery_alert_runs: Vec<u64>,
+    #[serde(default)]
     pub notifications: BTreeMap<String, PendingNotification>,
     #[serde(default)]
     pub startup_notified: bool,
@@ -279,6 +283,8 @@ impl State {
             critical_runs: vec![],
             protection_alert_runs: vec![],
             shutdown_alert_runs: vec![],
+            authorization_alert_runs: vec![],
+            low_battery_alert_runs: vec![],
             notifications: BTreeMap::new(),
             startup_notified: false,
             startup_after_commitment: false,
@@ -325,6 +331,8 @@ impl State {
             self.critical_runs.clear();
             self.protection_alert_runs.clear();
             self.shutdown_alert_runs.clear();
+            self.authorization_alert_runs.clear();
+            self.low_battery_alert_runs.clear();
             self.notifications.clear();
             self.alarm = AlarmState::default();
         } else {
@@ -942,7 +950,26 @@ impl<'a> Engine<'a> {
             match &self.config.actions[&pick.action] {
                 Action::Log { message } => decision.record("message", &pick, json!(message)),
                 Action::Notify { .. } => {
-                    self.emit(pick, EffectKind::Notify, now, &mut decision);
+                    let low_battery = fresh_emergency
+                        && pick.severity == Severity::Critical
+                        && self.rules.iter().any(|rule| {
+                            rule.id == pick.rule
+                                && rule
+                                    .actions
+                                    .iter()
+                                    .any(|id| matches!(self.config.actions[id], Action::Emergency))
+                        });
+                    if low_battery {
+                        self.emit_with_budget(
+                            pick,
+                            EffectKind::Notify,
+                            now,
+                            &mut decision,
+                            Some("low_battery"),
+                        );
+                    } else {
+                        self.emit(pick, EffectKind::Notify, now, &mut decision);
+                    }
                 }
                 Action::Exec { .. } => {
                     let ready = self
@@ -1221,7 +1248,12 @@ impl<'a> Engine<'a> {
                 action: id.clone(),
                 severity: Severity::Critical,
             };
-            self.emit_with_budget(pick, EffectKind::Notify, now, decision, Some("capability"));
+            let class = if reason == "host_shutdown_unavailable" {
+                "authorization"
+            } else {
+                "capability"
+            };
+            self.emit_with_budget(pick, EffectKind::Notify, now, decision, Some(class));
         }
     }
 
@@ -1514,6 +1546,8 @@ impl<'a> Engine<'a> {
             let stamps = self.state.action_runs.entry(key).or_default();
             let total = match reserved {
                 Some("shutdown") => &mut self.state.shutdown_alert_runs,
+                Some("authorization") => &mut self.state.authorization_alert_runs,
+                Some("low_battery") => &mut self.state.low_battery_alert_runs,
                 Some("capability") => &mut self.state.protection_alert_runs,
                 _ if critical => &mut self.state.critical_runs,
                 _ => &mut self.state.ordinary_runs,

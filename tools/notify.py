@@ -36,6 +36,31 @@ def private_file(path):
     return data
 
 
+def credential_bundle(path, channel, recipient_env=None):
+    directory = os.environ.get("CREDENTIALS_DIRECTORY")
+    if directory and path == Path(directory) / "provider":
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+            metadata = os.fstat(stream.fileno())
+            # PID 1 mounts a root-owned copy, granting its service identity
+            # read access through the service credential group.
+            if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0
+                    or stat.S_IMODE(metadata.st_mode) not in (0o400, 0o440)):
+                raise ValueError("unsafe systemd credential projection")
+            data = stream.read(32769)
+    else:
+        data = private_file(path)
+    if len(data) > 32768:
+        raise ValueError("credential bundle too large")
+    values = json.loads(data)
+    required = set(email_keys(recipient_env) if channel == "email" else PUSH_KEYS)
+    if not isinstance(values, dict) or set(values) != required or any(
+        not isinstance(value, str) or not value for value in values.values()
+    ):
+        raise ValueError("invalid credential bundle")
+    return values
+
+
 def credentials(path, keys):
     data = private_file(path)
     if data.lstrip().startswith("{"):
@@ -135,12 +160,7 @@ def main():
                 return 1
             values = dict(zip(email_keys(args.recipient_env), (field.decode() for field in fields[:-1])))
         elif args.credential_bundle:
-            values = json.loads(private_file(args.credential_bundle))
-            required = set(email_keys(args.recipient_env) if args.channel == "email" else PUSH_KEYS)
-            if not isinstance(values, dict) or set(values) != required or any(
-                not isinstance(value, str) or not value for value in values.values()
-            ):
-                return 1
+            values = credential_bundle(args.credential_bundle, args.channel, args.recipient_env)
         else:
             values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
         if args.project_credentials:

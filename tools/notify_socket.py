@@ -9,7 +9,7 @@ import socket
 import struct
 import subprocess
 
-from notify import open_private
+from notify import credential_bundle
 
 LIMIT = 128 * 1024
 
@@ -23,7 +23,7 @@ def exchange(stream, channel, credential_path, adapter, allowed_uid):
     with stream.makefile("rb") as request:
         data = request.read(LIMIT + 1)
     if data == b"P":
-        os.close(open_private(credential_path))
+        credential_bundle(credential_path, channel, "NOTIFY_GUARDIAN_EMAIL_ADDRESS" if channel == "email" else None)
         if channel == "email":
             from python_email_notify import EmailSender
             return callable(EmailSender)
