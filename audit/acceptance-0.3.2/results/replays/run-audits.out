@@ -1,0 +1,7 @@
+Audit scratch checkout: /tmp/r032/nut-guardian-audits.sxjNCMhf
+original-rust exit 101 (/tmp/r032/nut-guardian-audits.sxjNCMhf/original-rust.log)
+original-daemon exit 0 (/tmp/r032/nut-guardian-audits.sxjNCMhf/original-daemon.log)
+reaudit-rust exit 101 (/tmp/r032/nut-guardian-audits.sxjNCMhf/reaudit-rust.log)
+reaudit-daemon exit 0 (/tmp/r032/nut-guardian-audits.sxjNCMhf/reaudit-daemon.log)
+reaudit-030-rust exit 101 (/tmp/r032/nut-guardian-audits.sxjNCMhf/reaudit-030-rust.log)
+accept-031-rust exit 101 (/tmp/r032/nut-guardian-audits.sxjNCMhf/accept-031-rust.log)

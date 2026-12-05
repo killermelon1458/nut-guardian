@@ -1,0 +1,5 @@
+FMT_OK
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.92s
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+    Finished `release` profile [optimized] target(s) in 39.37s
+7c6992e97db2063f64bf862e9462cbfd5f6b4dbdda90b3cad3b74269063dba7d  target/release/nut-guardian

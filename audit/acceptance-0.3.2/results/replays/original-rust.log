@@ -1,0 +1,118 @@
+audited commit: 3749ea7d77745fe45e54de2b33324d94f97313d5 (worktree clean: yes)
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling cfg_aliases v0.2.2
+   Compiling equivalent v1.0.3
+   Compiling zmij v1.0.23
+   Compiling libc v0.2.191
+   Compiling hashbrown v0.17.2
+   Compiling syn v3.0.10
+   Compiling nix v0.29.0
+   Compiling indexmap v2.14.2
+   Compiling toml_write v0.1.2
+   Compiling serde_json v1.0.154
+   Compiling winnow v0.7.15
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling itoa v1.0.19
+   Compiling serde_derive v1.0.229
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling toml_edit v0.22.27
+   Compiling toml v0.8.23
+   Compiling nut-guardian v0.3.2 (/tmp/r032/nut-guardian-audits.sxjNCMhf/original-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.29s
+     Running unittests src/main.rs (target/debug/deps/nut_guardian-436c62f61ec00543)
+
+running 31 tests
+test execute::audit_tests::audit_characterize_new_session_descendant_escapes_cancellation ... AUDIT setsid escape: outcome=Changed descendant survived=true
+ok
+test execute::audit_tests::audit_characterize_notification_backoff_delays_exec_actions ... AUDIT exec latency behind one failing notification with retries=3: Some(10.428161ms)
+
+thread 'execute::audit_tests::audit_characterize_notification_backoff_delays_exec_actions' panicked at src/audit/execute_audit.rs:233:5:
+assertion failed: exec_latency.is_some_and(|t| t >= Duration::from_secs(7))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test execute::audit_tests::audit_guarantee_cancellation_flag_stops_running_hook ... ok
+test execute::audit_tests::audit_guarantee_dry_run_spawns_no_effect_command ... AUDIT dry-run outcomes [("mitigate", Simulated), ("recover", Simulated), ("exec", Simulated), ("beeper", Failed), ("notify", Changed), ("prepare", Simulated), ("shutdown", Simulated)]; commands that really ran: ["notify"]
+ok
+test execute::audit_tests::audit_guarantee_hook_ignoring_large_stdin_is_bounded ... ok
+test execute::audit_tests::audit_guarantee_hook_timeout_kills_term_ignoring_tree ... AUDIT hang: outcome=Uncertain elapsed=201.635486ms survivors=false
+ok
+test execute::audit_tests::audit_guarantee_independent_mitigations_are_not_serialized ... AUDIT C7 unrelated workload mitigation latency behind a 2 s hook: Some(10.531773ms)
+ok
+test execute::audit_tests::audit_guarantee_output_flood_is_bounded ... AUDIT flood: Uncertain command exceeded output limit after 50.805839ms
+ok
+test execute::audit_tests::audit_guarantee_preparation_hooks_respect_deadline ... AUDIT preparation hang: Some(Uncertain) after 1.006356446s (window 1 s, hook timeout 120 s)
+ok
+test execute::audit_tests::audit_guarantee_slow_notification_does_not_delay_mitigation ... ok
+test execute::audit_tests::audit_guarantee_stdout_holding_grandchild_is_reaped_after_leader_exit ... AUDIT grandchild: outcome=Changed elapsed=10.246049ms survivor=false
+ok
+test nut::audit_tests::audit_characterize_status_classification ... ok
+test nut::audit_tests::audit_guarantee_buffered_extra_response_is_not_reused_as_fresh_data ... AUDIT C9 second poll returned ups.status=OL while server state is OL
+ok
+test nut::audit_tests::audit_guarantee_bytewise_fragmented_response_is_accepted ... ok
+test nut::audit_tests::audit_guarantee_malformed_responses_are_rejected ... ok
+test nut::audit_tests::audit_guarantee_silent_peer_is_bounded ... ok
+test nut::audit_tests::audit_guarantee_slow_drip_cannot_exceed_transaction_deadline ... AUDIT slow drip rejected after 401.083775ms (timeout 400 ms)
+ok
+test policy::audit_tests::audit_characterize_dry_run_reboot_after_unclosed_outage_simulates_commit ... AUDIT C1 dry-run first sample after reboot on OL: []
+
+thread 'policy::audit_tests::audit_characterize_dry_run_reboot_after_unclosed_outage_simulates_commit' panicked at src/audit/policy_audit.rs:141:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+FAILED
+test policy::audit_tests::audit_characterize_exec_bypasses_trust_and_once_per_activation ... 
+thread 'policy::audit_tests::audit_characterize_exec_bypasses_trust_and_once_per_activation' panicked at src/audit/policy_audit.rs:499:5:
+advisory metric drives exec
+FAILED
+test policy::audit_tests::audit_characterize_uncertain_ownership_has_no_cli_release ... ok
+test policy::audit_tests::audit_guarantee_accepted_cancel_rule_can_cancel_preparation ... AUDIT cancel(samples=1): cancelled=true committed_on_restored_power=false
+ok
+test policy::audit_tests::audit_guarantee_committed_shutdown_is_reissued_after_same_boot_restart ... AUDIT C2 shutdown requests after same-boot restart with persisted commitment: 1
+ok
+test policy::audit_tests::audit_guarantee_committed_shutdown_is_retried_after_failure ... AUDIT C2 shutdown requests after a failed helper over 300 s incl. OB LB: 14; phase=ShutdownCommitted
+ok
+test policy::audit_tests::audit_guarantee_duration_gate_survives_restart ... AUDIT C8 duration_secs=20 rule committed within 120 s with restarts every 16 s: true
+ok
+test policy::audit_tests::audit_guarantee_flapping_and_contradictory_status_cannot_postpone_commit ... AUDIT flapping pattern [Some("OB"), Some("OL")] committed at Some(32000) ms
+AUDIT flapping pattern [Some("OB"), Some("OL OB")] committed at Some(32000) ms
+AUDIT flapping pattern [Some("OB"), None, Some("WAIT")] committed at Some(30000) ms
+AUDIT flapping pattern [Some("OB"), Some("OL"), Some(""), Some("ol"), Some("OB OL LB")] committed at Some(30000) ms
+ok
+test policy::audit_tests::audit_guarantee_obtuse_deadline_survives_restart_storm ... AUDIT obtuse commit under restart storm at Some(30000) ms
+ok
+test policy::audit_tests::audit_guarantee_reboot_on_restored_power_does_not_recommit_shutdown ... AUDIT C1 live commits per subsequent boot on restored power: [0, 0, 0]; outage_ms persisted=None committed=false
+ok
+test policy::audit_tests::audit_guarantee_recovery_budget_holds_across_overlap_and_restarts ... AUDIT recovery fuzz: 40 seeds x 6 h, 2513 recovery dispatches, worst count in any 600 s window = 2 (budget 2)
+ok
+test policy::audit_tests::audit_guarantee_stale_snapshot_is_degraded ... ok
+test runtime::audit_tests::audit_characterize_corrupt_state_discards_protection_history ... AUDIT C4 occurrences of uncertain_start in policy/runtime/execute: 9 (declaration, constructor, assignment only)
+
+thread 'runtime::audit_tests::audit_characterize_corrupt_state_discards_protection_history' panicked at src/audit/runtime_audit.rs:46:5:
+assertion `left == right` failed
+  left: 9
+ right: 3
+FAILED
+test runtime::audit_tests::audit_guarantee_fifo_or_symlink_control_files_cannot_block_loop ... ok
+
+failures:
+
+failures:
+    execute::audit_tests::audit_characterize_notification_backoff_delays_exec_actions
+    policy::audit_tests::audit_characterize_dry_run_reboot_after_unclosed_outage_simulates_commit
+    policy::audit_tests::audit_characterize_exec_bypasses_trust_and_once_per_activation
+    runtime::audit_tests::audit_characterize_corrupt_state_discards_protection_history
+
+test result: FAILED. 27 passed; 4 failed; 0 ignored; 0 measured; 49 filtered out; finished in 18.93s
+
+error: test failed, to rerun pass `--bin nut-guardian`
