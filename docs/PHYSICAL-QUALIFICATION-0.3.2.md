@@ -119,6 +119,12 @@ utility immediately if communications fail unexpectedly, electrical
 warnings occur, or the host loses output early. Verify restoration and
 logs before scheduling a longer test.
 
+The owner completed the first short transfer on December 5, 2026 at
+07:15 CST. [The physical results](BEEPER.md#obtuse-physical-observation--december-5-2026)
+record the simulated commitment, successful independent notifications
+and confirmed temporary mute. Grounding repair and capacity testing
+remain open.
+
 ## 4. Battery performance qualification
 
 **After 3 and with independent instrumentation.** Use an approved,

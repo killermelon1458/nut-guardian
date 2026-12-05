@@ -17,7 +17,11 @@ preparation_secs = 5
 max_deferral_secs = 10
 
 [alarm]
+# Enable this and the beeper capability only after owner qualification.
 enabled = false
+# credentials = "/home/obtuse/.config/nut-guardian/beeper.credentials"
+# enable_on_startup = true
+# shutdown_disable_ms = 300
 
 [trust]
 "battery.charge" = "trusted"
@@ -39,6 +43,9 @@ rotate_secs = 0
 retention = "external"
 
 [conditions]
+critical_battery_alarm = { kind = "any", of = ["low_flag", "maintenance", "overload"] }
+no_critical_battery_alarm = { kind = "not", of = "critical_battery_alarm" }
+routine_battery_alarm = { kind = "all", of = ["battery", "outage_notice", "no_critical_battery_alarm"] }
 battery = { kind = "power", is = "battery" }
 online = { kind = "power", is = "online" }
 healthy = { kind = "communication", healthy = true }
@@ -60,6 +67,8 @@ overload = { kind = "flag", flag = "OVER" }
 outage_seen = { kind = "previous_power", is = "battery" }
 
 [actions]
+mute_battery_alarm = { kind = "beeper", request = "mute" }
+release_battery_alarm = { kind = "beeper", request = "release" }
 loss_message = { kind = "log", message = "Utility power lost" }
 restored_message = { kind = "log", message = "Utility power restored" }
 prepare = { kind = "prepare", shutdown_after_secs = 15 }
@@ -161,6 +170,16 @@ id = "overload"
 when = "overload"
 severity = "critical"
 actions = ["overloaded", "pushover_overload", "email_overload"]
+
+[[rules]]
+id = "routine_battery_alarm"
+when = "routine_battery_alarm"
+recover_when = "online"
+recovery_samples = 2
+priority = 5
+actions = ["mute_battery_alarm"]
+recovery_actions = ["release_battery_alarm"]
+
 
 [capabilities]
 host_shutdown = "live"

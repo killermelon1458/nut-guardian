@@ -73,7 +73,8 @@ Complete electrical repair, observation of utility transfer, measured
 battery and workload shutdown timing, and smart-switch/BIOS restart
 qualification. Include at least 30 seconds of reserve for a watchdog
 recovery. Review `config/obtuse-armed-user.toml` against the installed
-operator profile. Its 30-second threshold remains provisional.
+operator profile. Its 30-second threshold remains provisional. For independent audible
+alarm opt-in and the December 5 transfer evidence, see [beeper policy](BEEPER.md).
 Its startup, shutdown commitment, terminal failure, utility restoration
 and protection restoration alerts use the existing delivery routes and
 distinct action IDs. Both UPS output and hooks are disabled.

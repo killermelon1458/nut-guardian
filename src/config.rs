@@ -308,6 +308,8 @@ pub struct Alarm {
     pub enabled: bool,
     pub credentials: Option<PathBuf>,
     pub allow_disable: bool,
+    pub shutdown_disable_ms: Option<u64>,
+    pub enable_on_startup: bool,
     pub attempts: u8,
     pub backoff_secs: u64,
     pub reconcile_secs: u64,
@@ -319,6 +321,8 @@ impl Default for Alarm {
             enabled: false,
             credentials: None,
             allow_disable: false,
+            shutdown_disable_ms: None,
+            enable_on_startup: false,
             attempts: 2,
             backoff_secs: 10,
             reconcile_secs: 30,
@@ -796,6 +800,15 @@ impl Config {
             || self.shutdown.preparation_secs > self.shutdown.max_deferral_secs
         {
             return Err("invalid shutdown preparation or maximum deferral".into());
+        }
+        if self.alarm.shutdown_disable_ms.is_some_and(|ms| {
+            !(50..=500).contains(&ms)
+                || !self.alarm.enabled
+                || !self.alarm.enable_on_startup
+                || self.effective_profile().host_shutdown == Execution::Disabled
+                || self.effective_profile().beeper == Execution::Disabled
+        }) {
+            return Err("shutdown beeper disable requires 50–500 ms, active alarm and shutdown policies, and startup enable".into());
         }
         if !(1..=5).contains(&self.alarm.attempts)
             || !(1..=3600).contains(&self.alarm.backoff_secs)

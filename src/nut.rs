@@ -83,6 +83,7 @@ pub enum Beeper {
     Disable,
     Mute,
     Restore,
+    Release,
 }
 
 impl Beeper {
@@ -91,7 +92,7 @@ impl Beeper {
             Self::Enable => Some("beeper.enable"),
             Self::Disable => Some("beeper.disable"),
             Self::Mute => Some("beeper.mute"),
-            Self::Restore => None,
+            Self::Restore | Self::Release => None,
         }
     }
 
@@ -100,7 +101,7 @@ impl Beeper {
             Self::Enable => Some("enabled"),
             Self::Disable => Some("disabled"),
             Self::Mute => Some("muted"),
-            Self::Restore => None,
+            Self::Restore | Self::Release => None,
         }
     }
 }

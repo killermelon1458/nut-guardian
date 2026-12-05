@@ -94,6 +94,7 @@ comms_restored = { kind = "log", message = "Fresh UPS status recovered" }
 replace_battery = { kind = "log", message = "UPS reports battery replacement required" }
 overloaded = { kind = "log", message = "UPS reports overload" }
 mute_routine = { kind = "beeper", request = "mute" }
+# disable_routine = { kind = "beeper", request = "disable" }
 enable_critical = { kind = "beeper", request = "enable" }
 restore_beeper = { kind = "beeper", request = "restore" }
 

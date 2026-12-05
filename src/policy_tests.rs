@@ -484,6 +484,31 @@ fn alarm_result(engine: &mut Engine<'_>, decision: Decision, request: Beeper, ou
 }
 
 #[test]
+fn boot_enables_then_temporary_mute_releases_to_firmware() {
+    let mut config: Config =
+        toml::from_str(include_str!("../config/obtuse-armed-user.toml")).unwrap();
+    config.alarm.enabled = true;
+    config.alarm.enable_on_startup = true;
+    let mut engine = Engine::new(&config, State::new("boot-2".into()));
+    let startup = alarm_sample(&mut engine, 1, "OL", "disabled");
+    alarm_result(&mut engine, startup, Beeper::Enable, Outcome::Noop);
+    alarm_sample(&mut engine, 2, "OL", "enabled");
+    assert!(engine.state.alarm.verified);
+    alarm_sample(&mut engine, 3, "OB", "enabled");
+    let mute = alarm_sample(&mut engine, 8, "OB", "enabled");
+    alarm_result(&mut engine, mute, Beeper::Mute, Outcome::Noop);
+    alarm_sample(&mut engine, 9, "OB", "muted");
+    alarm_sample(&mut engine, 10, "OL", "enabled");
+    let restored = alarm_sample(&mut engine, 11, "OL", "enabled");
+    assert!(!restored
+        .effects
+        .iter()
+        .any(|effect| matches!(effect.kind, EffectKind::Beeper(_))));
+    assert_eq!(engine.state.alarm.desired, None);
+    assert_eq!(engine.state.alarm.reported.as_deref(), Some("enabled"));
+}
+
+#[test]
 fn beeper_intents_deduplicate_retry_and_restore_critical_warnings() {
     let mut config: Config = toml::from_str(include_str!("../config/relic.toml")).unwrap();
     config.alarm.enabled = true;

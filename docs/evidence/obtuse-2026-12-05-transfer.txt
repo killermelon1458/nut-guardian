@@ -1,0 +1,26 @@
+Selected sanitized Guardian events and telemetry, December 5, 2026 CST.
+timestamp event rule action outcome
+2026-12-05T07:15:19.455-06:00 phase - - abnormal
+2026-12-05T07:15:27.456-06:00 action_result utility_lost pushover_utility_lost changed
+2026-12-05T07:15:29.456-06:00 action_result utility_lost email_utility_lost changed
+2026-12-05T07:15:35.456-06:00 phase - - shutdown_pending
+2026-12-05T07:15:49.457-06:00 shutdown_committed sustained_outage graceful -
+2026-12-05T07:15:49.457-06:00 phase - - shutdown_committed
+2026-12-05T07:15:49.457-06:00 action_result sustained_outage graceful simulated
+2026-12-05T07:15:51.457-06:00 action_result sustained_outage pushover_simulated_shutdown changed
+2026-12-05T07:15:53.457-06:00 action_result sustained_outage email_simulated_shutdown changed
+2026-12-05T07:15:53.457-06:00 dry_run_incident_closed - - -
+2026-12-05T07:15:53.457-06:00 phase - - normal
+2026-12-05T07:15:55.457-06:00 action_result utility_lost pushover_utility_restored changed
+2026-12-05T07:15:57.457-06:00 action_result utility_lost email_utility_restored changed
+
+timestamp flags beeper load_percent runtime_seconds battery_volts charge_percent
+2026-12-05T07:14:01.451-06:00 "OL" "enabled" "7" "5468" "13.6" "100"
+2026-12-05T07:15:01.454-06:00 "OL" "enabled" "7" "5468" "13.6" "100"
+2026-12-05T07:15:19.455-06:00 "OB DISCHRG" "enabled" "7" "5468" "12.2" "100"
+2026-12-05T07:15:25.457-06:00 "OB DISCHRG" "enabled" "7" "5468" "12.2" "100"
+2026-12-05T07:15:31.456-06:00 "OB DISCHRG" "muted" "80" "284" "11.8" "91"
+2026-12-05T07:15:37.456-06:00 "OB DISCHRG" "muted" "80" "284" "11.8" "87"
+2026-12-05T07:15:43.457-06:00 "OB DISCHRG" "muted" "80" "284" "11.8" "82"
+2026-12-05T07:15:49.457-06:00 "OB DISCHRG" "muted" "80" "284" "11.8" "71"
+2026-12-05T07:16:49.460-06:00 "OL CHRG" "enabled" "55" "356" "13.1" "68"

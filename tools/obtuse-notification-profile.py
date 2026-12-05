@@ -102,9 +102,45 @@ def render(source, enabled, adapter, armed_user=False):
         )
         head = replace_field(head, "mode", '"host_shutdown"')
         head = replace_field(head, "arm", "true")
+        head = head.replace(
+            "[alarm]\nenabled = false",
+            "[alarm]\n# Enable this and the beeper capability only after owner qualification.\n"
+            "enabled = false\n"
+            '# credentials = "/home/obtuse/.config/nut-guardian/beeper.credentials"\n'
+            "# enable_on_startup = true\n"
+            "# shutdown_disable_ms = 300",
+            1,
+        )
+        head = head.replace(
+            "[conditions]\n",
+            '[conditions]\n'
+            'critical_battery_alarm = { kind = "any", of = ["low_flag", "maintenance", "overload"] }\n'
+            'no_critical_battery_alarm = { kind = "not", of = "critical_battery_alarm" }\n'
+            'routine_battery_alarm = { kind = "all", of = ["battery", "outage_notice", "no_critical_battery_alarm"] }\n',
+            1,
+        )
+        head = head.replace(
+            "[actions]\n",
+            '[actions]\nmute_battery_alarm = { kind = "beeper", request = "mute" }\n'
+            'release_battery_alarm = { kind = "beeper", request = "release" }\n',
+            1,
+        )
         head = head.replace("[shutdown]\n", 'host_recovery = "manual"\n\n[shutdown]\n', 1)
     sections[0] = head
-    result = "\n[[rules]]".join(sections).rstrip() + "\n\n[capabilities]\n"
+    result = "\n[[rules]]".join(sections).rstrip()
+    if armed_user:
+        result += """
+
+[[rules]]
+id = "routine_battery_alarm"
+when = "routine_battery_alarm"
+recover_when = "online"
+recovery_samples = 2
+priority = 5
+actions = ["mute_battery_alarm"]
+recovery_actions = ["release_battery_alarm"]
+"""
+    result += "\n\n[capabilities]\n"
     result += 'host_shutdown = "live"\n' if armed_user else 'host_shutdown = "simulated"\n'
     if armed_user:
         for capability in ("ups_output", "beeper", "exec", "mitigation", "recovery", "preparation"):

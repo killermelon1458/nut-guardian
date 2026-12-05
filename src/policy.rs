@@ -116,6 +116,8 @@ pub struct AlarmState {
     #[serde(default)]
     verified_before_disconnect: bool,
     pub original: Option<Beeper>,
+    #[serde(default)]
+    startup_enable_complete: bool,
     pub attempts: u8,
     pub pending: Option<String>,
     pub next_ms: u64,
@@ -1058,28 +1060,66 @@ impl<'a> Engine<'a> {
             }
             (new, active) => new.or(active),
         };
-        if self.config.alarm.enabled
-            && sample
-                .flags()
-                .is_some_and(|flags| ["LB", "RB", "OVER"].iter().any(|flag| flags.contains(flag)))
+        let shutdown_beeper_window = self.config.alarm.shutdown_disable_ms.is_some()
+            && self.config.effective_profile().host_shutdown == Execution::Live
             && self
                 .state
-                .alarm
-                .desired
-                .is_some_and(|desired| desired != Beeper::Enable)
-            && beeper
+                .shutdown_execution
                 .as_ref()
-                .is_none_or(|(_, request)| *request != Beeper::Enable)
-        {
-            let pick = Pick {
-                incident: "critical_alarm_override".into(),
-                rule: "critical_alarm_override".into(),
-                action: "beeper.enable".into(),
-                severity: Severity::Critical,
+                .is_some_and(|execution| {
+                    matches!(
+                        execution.stage,
+                        ShutdownStage::DispatchAttempted | ShutdownStage::RequestAccepted
+                    )
+                });
+        let restoring_startup =
+            self.config.alarm.enable_on_startup && !self.state.alarm.startup_enable_complete;
+        if !shutdown_beeper_window {
+            let critical_enable = self.config.alarm.enabled
+                && sample.flags().is_some_and(|flags| {
+                    ["LB", "RB", "OVER"].iter().any(|flag| flags.contains(flag))
+                })
+                && (self
+                    .state
+                    .alarm
+                    .desired
+                    .is_some_and(|desired| desired != Beeper::Enable)
+                    || self.state.alarm.reported.as_deref() == Some("disabled")
+                    || sample
+                        .raw
+                        .get("ups.beeper.status")
+                        .is_some_and(|status| status == "disabled"))
+                && beeper
+                    .as_ref()
+                    .is_none_or(|(_, request)| *request != Beeper::Enable);
+            let request = if restoring_startup || critical_enable {
+                let rule = if restoring_startup {
+                    "startup_beeper_enable"
+                } else {
+                    "critical_alarm_override"
+                };
+                Some((
+                    Pick {
+                        incident: rule.into(),
+                        rule: rule.into(),
+                        action: "beeper.enable".into(),
+                        severity: Severity::Critical,
+                    },
+                    Beeper::Enable,
+                ))
+            } else {
+                beeper
             };
-            self.alarm(Some((pick, Beeper::Enable)), &sample, clock, &mut decision);
-        } else {
-            self.alarm(beeper, &sample, clock, &mut decision);
+            self.alarm(request, &sample, clock, &mut decision);
+            if restoring_startup
+                && (self.state.alarm.verified
+                    || (self.state.alarm.pending.is_none()
+                        && (self.state.alarm.attempts >= self.config.alarm.attempts
+                            || (self.state.alarm.acknowledged
+                                && self.state.alarm.reported.is_none()))))
+            {
+                self.state.alarm.startup_enable_complete = true;
+            }
         }
         self.recovery(&sample, now, &mut decision);
         if self.state.committed {
@@ -1802,6 +1842,21 @@ impl<'a> Engine<'a> {
             };
         }
         if let Some((pick, requested)) = beeper {
+            if requested == Beeper::Release {
+                alarm.desired = None;
+                alarm.requested = None;
+                alarm.acknowledged = false;
+                alarm.verified = false;
+                alarm.verified_before_disconnect = false;
+                alarm.attempts = 0;
+                alarm.incident = None;
+                decision.record(
+                    "beeper_released",
+                    &pick,
+                    json!({"reported": alarm.reported}),
+                );
+                return;
+            }
             let desired = if requested == Beeper::Restore {
                 alarm.original
             } else {

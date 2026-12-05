@@ -31,6 +31,11 @@ pub struct Job {
     pub context: Arc<Value>,
 }
 
+enum AlarmJob {
+    Ordinary(Job),
+    Shutdown(Instant, SyncSender<(&'static str, Outcome)>),
+}
+
 type HookLocks = BTreeMap<String, Mutex<()>>;
 
 pub struct Workers {
@@ -41,7 +46,7 @@ pub struct Workers {
     shutdown: SyncSender<Job>,
     pub shutdown_started: Receiver<(String, crate::policy::Clock)>,
     preparation: SyncSender<Job>,
-    alarm: SyncSender<Job>,
+    alarm: SyncSender<AlarmJob>,
     pub receipts: Receiver<Receipt>,
     pub inhibit_recovery: Arc<AtomicBool>,
     pub abort_preparation: Arc<AtomicBool>,
@@ -101,6 +106,34 @@ impl Workers {
             locks.clone(),
             inhibit_recovery.clone(),
         )?;
+        let (alarm, alarm_jobs) = mpsc::sync_channel(2);
+        let alarm_config = config.clone();
+        let alarm_results = result.clone();
+        thread::Builder::new()
+            .name("alarm".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                while let Ok(job) = alarm_jobs.recv() {
+                    match job {
+                        AlarmJob::Ordinary(job) => {
+                            for receipt in run(&alarm_config, job, None, &HookLocks::new()) {
+                                if alarm_results.send(receipt).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                        AlarmJob::Shutdown(deadline, response) => {
+                            let outcome = beeper_command(
+                                &alarm_config,
+                                crate::nut::Beeper::Disable,
+                                Some(deadline),
+                            );
+                            let _ = response.try_send(outcome);
+                        }
+                    }
+                }
+            })?;
+        let shutdown_alarm = alarm.clone();
         let (shutdown, shutdown_jobs) = mpsc::sync_channel::<Job>(1);
         let (request_start, shutdown_started) = mpsc::sync_channel(4);
         let config_for_shutdown = config.clone();
@@ -110,18 +143,44 @@ impl Workers {
             .stack_size(256 * 1024)
             .spawn(move || {
                 while let Ok(job) = shutdown_jobs.recv() {
-                    let _ =
-                        request_start.try_send((job.effect.id.clone(), crate::runtime::clock()));
-                    if shutdown_results
-                        .send(crate::execute::shutdown(&config_for_shutdown, job.effect))
-                        .is_err()
-                    {
+                    let effect = &job.effect;
+                    let outcome = shutdown_with(
+                        &config_for_shutdown,
+                        effect.clone(),
+                        validate_live_paths,
+                        || {
+                            if let Some(ms) =
+                                config_for_shutdown.alarm.shutdown_disable_ms.filter(|_| {
+                                    config_for_shutdown.effective_profile().beeper
+                                        == Execution::Live
+                                })
+                            {
+                                let (detail, outcome) = shutdown_alarm_attempt(
+                                    &shutdown_alarm,
+                                    Duration::from_millis(ms),
+                                );
+                                let mut report = receipt(
+                                    effect,
+                                    &format!("{}-beeper", effect.id),
+                                    None,
+                                    false,
+                                    outcome,
+                                    detail,
+                                );
+                                report.pick.action = "beeper.disable_before_shutdown".into();
+                                let _ = shutdown_results.try_send(report);
+                            }
+                            let _ = request_start
+                                .try_send((effect.id.clone(), crate::runtime::clock()));
+                            broker_shutdown(&config_for_shutdown)
+                        },
+                    );
+                    if shutdown_results.send(outcome).is_err() {
                         return;
                     }
                 }
             })?;
         let preparation = make("preparation", 2, Some(abort_preparation.clone()))?;
-        let alarm = make("alarm", 2, None)?;
         Ok(Self {
             alert_lanes,
             config,
@@ -143,7 +202,19 @@ impl Workers {
             EffectKind::Exec => &self.commands,
             EffectKind::Shutdown { .. } => &self.shutdown,
             EffectKind::Preparation { .. } => &self.preparation,
-            EffectKind::Beeper(_) => &self.alarm,
+            EffectKind::Beeper(_) => {
+                return self
+                    .alarm
+                    .try_send(AlarmJob::Ordinary(job))
+                    .map_err(|error| {
+                        let (mpsc::TrySendError::Full(AlarmJob::Ordinary(job))
+                        | mpsc::TrySendError::Disconnected(AlarmJob::Ordinary(job))) = error
+                        else {
+                            unreachable!("ordinary alarm queue submission");
+                        };
+                        Box::new(job)
+                    });
+            }
             EffectKind::Notify => {
                 let index = match self.config.notification_channel(&job.effect.pick.action) {
                     NotificationChannel::Pushover => 0,
@@ -511,40 +582,75 @@ fn run(config: &Config, job: Job, inhibit: Option<&AtomicBool>, locks: &HookLock
             {
                 return single(Outcome::Failed, "beeper authorization is disabled");
             }
-            let result = (|| {
-                let (user, pass) = credentials(
-                    config
-                        .alarm
-                        .credentials
-                        .as_ref()
-                        .ok_or_else(|| io::Error::other("missing credential path"))?,
-                )?;
-                let mut client = Client::new(
-                    config.server,
-                    config.ups.clone(),
-                    Duration::from_millis(config.timeout_ms),
-                );
-                client.beeper(*action, &user, &pass)
-            })();
-            match result {
-                Ok(()) => single(
-                    Outcome::Noop,
-                    "NUT acknowledged request; hardware state verification pending",
-                ),
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => single(
-                    Outcome::Failed,
-                    "NUT beeper credentials or authorization rejected",
-                ),
-                Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-                    single(Outcome::Failed, "NUT beeper command unsupported")
-                }
-                Err(_) => single(
-                    Outcome::Uncertain,
-                    "beeper request failed or acknowledgement unavailable",
-                ),
-            }
+            let (detail, outcome) = beeper_command(config, *action, None);
+            single(outcome, detail)
         }
         EffectKind::Shutdown { .. } => unreachable!("shutdown is in the dedicated dispatch path"),
+    }
+}
+
+fn shutdown_alarm_attempt(
+    alarm: &SyncSender<AlarmJob>,
+    budget: Duration,
+) -> (&'static str, Outcome) {
+    let deadline = Instant::now() + budget;
+    let (send, result) = mpsc::sync_channel(1);
+    if alarm.try_send(AlarmJob::Shutdown(deadline, send)).is_err() {
+        return (
+            "beeper worker unavailable; proceeding with shutdown",
+            Outcome::Failed,
+        );
+    }
+    result
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .unwrap_or((
+            "shutdown beeper deadline elapsed; proceeding with shutdown",
+            Outcome::Uncertain,
+        ))
+}
+
+fn beeper_command(
+    config: &Config,
+    request: crate::nut::Beeper,
+    deadline: Option<Instant>,
+) -> (&'static str, Outcome) {
+    let attempt = (|| {
+        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
+        if expired() {
+            return Err(io::Error::from(io::ErrorKind::TimedOut));
+        }
+        let (user, pass) = credentials(
+            config
+                .alarm
+                .credentials
+                .as_ref()
+                .ok_or_else(|| io::Error::other("missing credential path"))?,
+        )?;
+        let mut timeout = Duration::from_millis(config.timeout_ms);
+        if let Some(end) = deadline {
+            timeout = timeout.min(end.saturating_duration_since(Instant::now()));
+            if timeout.is_zero() {
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
+        }
+        Client::new(config.server, config.ups.clone(), timeout).beeper(request, &user, &pass)
+    })();
+    match attempt {
+        Ok(()) => (
+            "NUT acknowledged request; hardware state verification pending",
+            Outcome::Noop,
+        ),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => (
+            "NUT beeper credentials or authorization rejected",
+            Outcome::Failed,
+        ),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+            ("NUT beeper command unsupported", Outcome::Failed)
+        }
+        Err(_) => (
+            "beeper request failed or acknowledgement unavailable",
+            Outcome::Uncertain,
+        ),
     }
 }
 
@@ -969,20 +1075,21 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
 }
 
 pub fn shutdown(config: &Config, effect: Effect) -> Receipt {
-    shutdown_with(
-        config,
-        effect,
-        validate_live_paths,
-        || match crate::broker::request(
-            crate::broker::Operation::Request,
-            config.shutdown.request_timeout_ms,
-            false,
-        ) {
-            Ok(()) => Outcome::Changed,
-            Err((_, true)) => Outcome::Uncertain,
-            Err((_, false)) => Outcome::Failed,
-        },
-    )
+    shutdown_with(config, effect, validate_live_paths, || {
+        broker_shutdown(config)
+    })
+}
+
+fn broker_shutdown(config: &Config) -> Outcome {
+    match crate::broker::request(
+        crate::broker::Operation::Request,
+        config.shutdown.request_timeout_ms,
+        false,
+    ) {
+        Ok(()) => Outcome::Changed,
+        Err((_, true)) => Outcome::Uncertain,
+        Err((_, false)) => Outcome::Failed,
+    }
 }
 
 fn shutdown_with(
@@ -1241,6 +1348,25 @@ mod tests {
             uid: None,
             gid: None,
         }
+    }
+
+    #[test]
+    fn busy_shutdown_beeper_worker_cannot_delay_the_broker_indefinitely() {
+        let (alarm, jobs) = mpsc::sync_channel(1);
+        let start = Instant::now();
+        let (_, outcome) = shutdown_alarm_attempt(&alarm, Duration::from_millis(50));
+        assert_eq!(outcome, Outcome::Uncertain);
+        assert!(start.elapsed() < Duration::from_millis(300));
+        let AlarmJob::Shutdown(deadline, _) = jobs.recv().unwrap() else {
+            panic!("expected pending shutdown beeper request");
+        };
+        assert!(deadline <= Instant::now());
+        let mut cfg: Config =
+            toml::from_str(include_str!("../config/obtuse-armed-user.toml")).unwrap();
+        cfg.alarm.credentials = Some("/does-not-exist".into());
+        let (detail, outcome) = beeper_command(&cfg, crate::nut::Beeper::Disable, Some(deadline));
+        assert_eq!(outcome, Outcome::Uncertain);
+        assert!(detail.contains("acknowledgement unavailable"));
     }
 
     #[test]
