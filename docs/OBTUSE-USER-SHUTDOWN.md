@@ -114,3 +114,53 @@ Obtuse intentionally leaves UPS output available. If needed, the owner
 remotely cycles the downstream smart switch to invoke BIOS AC recovery.
 Physical UPS output control, smart-switch automation, and unattended
 power restoration are outside this deployment.
+
+## Qualification on 2026-12-04 CST
+
+The locked candidate from `c3348cb` has SHA-256
+`31fd7faa380e666274f5b3c7b9f031c933d7a9790e12a2b6fc3c206ebe4fff2b`.
+All 49 project Rust tests, 15 integrations including both containment
+opt-ins, and four independent 0.3.2 acceptance tests passed. Formatting,
+Clippy with warnings denied, and the locked offline release build passed.
+Existing system-role evidence remains applicable to that optional role.
+
+The disposable guest used the [verified Noble cloud image and private
+QCOW2 recipe](VM-QUALIFICATION-0.3.1.md#recreate-the-qualification-guest-used-for-this-release).
+After transferring the repository assets and locked binary, run
+`tools/qualification-vm-user-arm.sh` **inside the marked guest**. It
+prepares the two synthetic credential sources without a projector,
+exercises the harmless trial, and starts the observation baseline.
+Use procedure 3 inside the marked guest with
+`~/guardian-test-profiles/armed.toml` instead of the production profile.
+The fake NUT server accepts a battery status in
+`/run/nut-guardian-vm-power`. Only in this guest, set it to `OB LB` to
+exercise protective poweroff, preserve serial evidence, then boot from
+the same overlay with no SSH session for at least 35 seconds.
+
+The harmless broker denied an interactive process with the same UID
+and denied Python substituted as MainPID in the correct unit. The
+qualified user unit retained `NoNewPrivileges=yes`. Each mock
+provider acknowledged delivery while the other was stalled. These
+tests exercised the actual Agent Notify JSON reader and Bash recipient
+loader with synthetic values and mock delivery. The real broker powered
+off the guest at about 20:30 CST. On cold boot Guardian became active at
+7.589 seconds, before the first SSH session at 33.771 seconds. Guardian
+retained the previous commitment as history, stayed online with no
+new commitment, and both mock providers acknowledged the boot-history
+notice. No projection was present. A deliberately wrong cgroup caused
+activation to fail and the installer restored the observation profile
+and online service.
+
+The off-root mount had 2,147,489,517,568 bytes available before
+creation, peaked at 705,613,824 bytes of VM allocation and had
+2,147,489,517,568 bytes available after cleanup. The private base,
+overlay, seed ISO and generated keys were removed after verifying
+the backing chain and existing domain disks. No snapshots existed.
+Approximately 163 KiB of local transcripts and the
+[filtered evidence](evidence/obtuse-user-shutdown-vm.log) were retained.
+
+At 20:31 CST the original Obtuse process and binary were still active
+with fresh online telemetry, original profile and simulated shutdown.
+The native monitor remained masked. Both broker sockets were absent.
+The guest result qualifies the systemd path. It provides no physical
+UPS, real provider-delivery or Obtuse reboot result.
