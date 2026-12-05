@@ -1,5 +1,11 @@
 # Obtuse physical qualification and selected recovery
 
+For Obtuse, follow the [user-service shutdown qualification](OBTUSE-USER-SHUTDOWN.md).
+The owner selected direct credentials and the existing lingering user unit.
+The system-role credential delegation and scope migration steps below
+apply only to the optional isolated architecture.
+
+
 **Owner policy, 2026-12-04.** Obtuse uses manual recovery after
 graceful host shutdown. Guardian does not command the downstream smart
 switch or intentionally interrupt UPS output. With utility restored and
@@ -160,7 +166,7 @@ lack readback or mute all alarms, including critical ones. In that case
 use a safe verified hardware setting and leave Guardian unmanaged.
 Never induce an electrical fault to test a warning.
 
-## 6. Production credential delegation
+## 6. Production credential delegation (optional isolated system role)
 
 **Independent approval before system migration with live providers.**
 Review the root-owned socket and service templates, the actual dynamic
@@ -192,7 +198,7 @@ A private SMTP relay is intentionally blocked. Before production,
 verify these controls, DNS and one owner-approved delivery per
 provider in the actual worker sandbox.
 
-## 7. User-to-system migration and rollback
+## 7. User-to-system migration and rollback (optional isolated system role)
 
 **After the intended observability prerequisites and, for armed mode, 8
 and distinct owner approval.** Copy the current operator profile into a
@@ -217,22 +223,20 @@ and the active status before enabling any effects.
 
 ## 8. Harmless production broker qualification
 
-**Independent of physical power transfer.** Use procedure 4 in
-[Owner Qualification](OWNER-QUALIFICATION.md) after separate root
-installation approval. Install and start only the three trial units,
-verify `nut-guardian-broker-trial-client.service` succeeds, and verify
-an unrelated process with the same UID is denied. Preserve journal
-evidence before stopping/removing trial sockets and units. The harmless
-trial cannot power off the host.
+**Independent of physical power transfer.** For the selected Obtuse
+user role, use the exact commands in [user-service procedure 2](OBTUSE-USER-SHUTDOWN.md#2-harmless-production-authorization-trial).
+The optional dedicated system role uses [Owner Qualification](OWNER-QUALIFICATION.md)
+procedure 4. Each trial uses its own socket and cannot power off the
+host. Verify a same-UID process outside the named unit is rejected.
 
 ## 9. Graceful host shutdown
 
-**After 1–4, 6–8, console and workload review, and explicit activation
+**After 1–4 and 8, console and workload review, and explicit activation
 approval.** Verify manual recovery assumptions first, including the
-smart switch's restore setting and the BIOS AC restore policy. Owner
-authorizes installing and starting the real broker socket, then uses
-procedure 7 with the armed system policy. Confirm both alert endpoints
-and live host capability in `status --json`. Perform only the
+smart switch's restore setting and BIOS AC recovery. The selected user
+role uses the [reviewed profile and installer](OBTUSE-USER-SHUTDOWN.md#3-arm-only-after-physical-gates-and-explicit-approval)
+without scope migration or credential projection. Confirm both alert
+endpoints and live host capability in `status --json`. Perform only the
 supervised, approved utility-transfer event. Timestamp commitment,
 last workload exit and verified OS halt, and check that UPS output
 remains available. Restore utility and use the approved local or

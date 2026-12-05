@@ -42,7 +42,15 @@ def array(items):
     return json.dumps(items)
 
 
-def render(source, enabled, adapter):
+LIFECYCLE = {
+    "startup": "Guardian started. Check current UPS readings and protection availability.",
+    "previous_commitment": "Guardian recorded a shutdown commitment on an earlier boot.",
+    "commitment": "Guardian committed a protective host shutdown.",
+    "protection_restored": "A requested Guardian protection capability is available again.",
+}
+
+
+def render(source, enabled, adapter, armed_user=False):
     profile = tomllib.loads(source)
     if (profile.get("host"), profile.get("mode")) != ("obtuse", "dry_run"):
         raise ValueError("expected the original Obtuse dry-run profile")
@@ -77,7 +85,8 @@ def render(source, enabled, adapter):
         if name == "communication_failed":
             section = section.rstrip() + "\nrecovery_samples = 2\n"
         if name in DECISION_RULES:
-            actions.extend(action_ids("simulated_shutdown"))
+            if not armed_user:
+                actions.extend(action_ids("simulated_shutdown"))
         sections[index] = replace_field(section, "actions", array(actions))
     if (set(TARGETS) | DECISION_RULES) != seen:
         raise ValueError("original Obtuse rules not found")
@@ -85,9 +94,21 @@ def render(source, enabled, adapter):
                           array(action_ids("protection_failure")), sections[0])
     if count != 1:
         raise ValueError("expected one [shutdown] section")
+    if armed_user:
+        head = head.replace(
+            "# Initial qualification policy. This profile performs no live protective writes.",
+            "# Reviewed Obtuse user-role profile. Use only after physical and broker qualification.",
+            1,
+        )
+        head = replace_field(head, "mode", '"host_shutdown"')
+        head = replace_field(head, "arm", "true")
+        head = head.replace("[shutdown]\n", 'host_recovery = "manual"\n\n[shutdown]\n', 1)
     sections[0] = head
     result = "\n[[rules]]".join(sections).rstrip() + "\n\n[capabilities]\n"
-    result += 'host_shutdown = "simulated"\n'
+    result += 'host_shutdown = "live"\n' if armed_user else 'host_shutdown = "simulated"\n'
+    if armed_user:
+        for capability in ("ups_output", "beeper", "exec", "mitigation", "recovery", "preparation"):
+            result += f'{capability} = "disabled"\n'
     for channel in CHANNELS:
         mode = "live" if channel in enabled else "disabled"
         result += f'{channel} = "{mode}"\n'
@@ -98,7 +119,14 @@ def render(source, enabled, adapter):
             raise ValueError("expected one [recovery] section")
     else:
         result += "\n[recovery]\n" + lockout + "\n"
-    for event, description in TEXT.items():
+    events = TEXT
+    if armed_user:
+        result += "\n[lifecycle_notifications]\n"
+        for event in LIFECYCLE:
+            result += f"{event} = {array(action_ids(event))}\n"
+        events = {name: description for name, description in TEXT.items()
+                  if name != "simulated_shutdown"} | LIFECYCLE
+    for event, description in events.items():
         for channel, source_args in CHANNELS.items():
             argv = [str(adapter), channel, *source_args]
             if event == "simulated_shutdown":
@@ -125,8 +153,9 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("--adapter", type=Path, default=Path("/home/obtuse/.local/libexec/nut-guardian/notify.py"))
     parser.add_argument("--enable", choices=CHANNELS, action="append", default=[])
+    parser.add_argument("--armed-user", action="store_true")
     args = parser.parse_args()
-    print(render(args.baseline.read_text(), args.enable, args.adapter.resolve()), end="")
+    print(render(args.baseline.read_text(), args.enable, args.adapter.resolve(), args.armed_user), end="")
 
 
 if __name__ == "__main__":

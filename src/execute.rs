@@ -1211,6 +1211,9 @@ pub fn validate_host_deployment(config: &Config) -> Result<(), String> {
         return Err("host deployment requires explicitly armed host shutdown".into());
     }
     validate_live_paths(config)?;
+    if crate::broker::operator_identity() {
+        return Ok(());
+    }
     let profile = config.effective_profile();
     for (channel, mode) in [
         (NotificationChannel::Pushover, profile.pushover),

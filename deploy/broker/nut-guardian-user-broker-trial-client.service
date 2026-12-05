@@ -1,0 +1,9 @@
+[Unit]
+Description=NUT Guardian user broker authorization trial
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-trial
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=10s

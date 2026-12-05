@@ -154,13 +154,16 @@ fn cli() -> Result<(), String> {
     }
     if command == "broker-serve" {
         return match operand.as_deref() {
-            Some("host") => broker::serve(false),
-            Some("trial") => broker::serve(true),
+            Some("host") => broker::serve(false, false),
+            Some("user-host") => broker::serve(false, true),
+            Some("trial") => broker::serve(true, false),
+            Some("user-trial") => broker::serve(true, true),
             _ => Err("expected broker role".into()),
         };
     }
     if command == "broker-trial" {
         require_none()?;
+        broker::protect_address_space().map_err(|error| error.to_string())?;
         for operation in [
             broker::Operation::Probe,
             broker::Operation::Request,

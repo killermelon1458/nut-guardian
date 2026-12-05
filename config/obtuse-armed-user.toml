@@ -1,0 +1,351 @@
+# Reviewed Obtuse user-role profile. Use only after physical and broker qualification.
+server = "127.0.0.1:3493"
+ups = "apc550"
+host = "obtuse"
+poll_ms = 2000
+timeout_ms = 400
+retries = 1
+mode = "host_shutdown"
+
+host_recovery = "manual"
+
+[shutdown]
+failure_notify = ["pushover_protection_failure", "email_protection_failure"]
+arm = true
+hook_priority = false
+preparation_secs = 5
+max_deferral_secs = 10
+
+[alarm]
+enabled = false
+
+[trust]
+"battery.charge" = "trusted"
+"battery.voltage" = "advisory"
+"battery.runtime" = "advisory"
+"ups.load" = "advisory"
+"input.voltage" = "advisory"
+
+[logging]
+telemetry = true
+events = true
+text = true
+journal = true
+normal_secs = 60
+abnormal_secs = 5
+rotate_bytes = 2000000
+calendar_secs = 86400
+rotate_secs = 0
+retention = "external"
+
+[conditions]
+battery = { kind = "power", is = "battery" }
+online = { kind = "power", is = "online" }
+healthy = { kind = "communication", healthy = true }
+unavailable = { kind = "communication", healthy = false }
+last_battery = { kind = "previous_power", is = "battery" }
+communication_for_10 = { kind = "communication_elapsed", seconds = 10 }
+communication_for_15 = { kind = "communication_elapsed", seconds = 15 }
+communication_for_60 = { kind = "communication_elapsed", seconds = 60 }
+offline_on_battery = { kind = "all", of = ["communication_for_10", "last_battery"] }
+outage_notice = { kind = "outage_elapsed", seconds = 5 }
+outage_prep = { kind = "outage_elapsed", seconds = 15 }
+outage_shutdown = { kind = "outage_elapsed", seconds = 30 }
+low_flag = { kind = "flag", flag = "LB" }
+low_on_battery = { kind = "all", of = ["battery", "low_flag"] }
+charge_under_50 = { kind = "numeric", metric = "battery.charge", op = "lt", value = 50 }
+charge_low_on_battery = { kind = "all", of = ["battery", "charge_under_50"] }
+maintenance = { kind = "flag", flag = "RB" }
+overload = { kind = "flag", flag = "OVER" }
+outage_seen = { kind = "previous_power", is = "battery" }
+
+[actions]
+loss_message = { kind = "log", message = "Utility power lost" }
+restored_message = { kind = "log", message = "Utility power restored" }
+prepare = { kind = "prepare", shutdown_after_secs = 15 }
+graceful = { kind = "shutdown" }
+emergency = { kind = "emergency" }
+cancel = { kind = "cancel" }
+comms_warning = { kind = "log", message = "UPS data unavailable for 15 seconds" }
+comms_failed = { kind = "log", message = "UPS data unavailable for 60 seconds" }
+comms_restored = { kind = "log", message = "Fresh UPS status recovered" }
+replace_battery = { kind = "log", message = "UPS reports battery replacement required" }
+overloaded = { kind = "log", message = "UPS reports overload" }
+
+[[rules]]
+id = "low_battery"
+when = "low_on_battery"
+recover_when = "online"
+priority = 100
+severity = "critical"
+actions = ["emergency", "pushover_low_battery", "email_low_battery"]
+
+[[rules]]
+id = "charge_below_50"
+when = "charge_low_on_battery"
+recover_when = "online"
+samples = 2
+priority = 90
+severity = "critical"
+actions = ["graceful"]
+
+[[rules]]
+id = "comms_lost_on_battery"
+when = "offline_on_battery"
+recover_when = "healthy"
+priority = 85
+severity = "critical"
+actions = ["graceful"]
+
+[[rules]]
+id = "sustained_outage"
+when = "outage_shutdown"
+recover_when = "online"
+priority = 80
+severity = "critical"
+actions = ["graceful"]
+
+[[rules]]
+id = "prepare_on_battery"
+when = "outage_prep"
+recover_when = "online"
+recovery_samples = 2
+priority = 70
+severity = "warning"
+actions = ["prepare"]
+
+[[rules]]
+id = "utility_lost"
+when = "outage_notice"
+recover_when = "online"
+recovery_samples = 2
+priority = 60
+severity = "warning"
+actions = ["loss_message", "pushover_utility_lost", "email_utility_lost"]
+recovery_actions = ["restored_message", "pushover_utility_restored", "email_utility_restored"]
+
+[[rules]]
+id = "confirm_online"
+when = "online"
+samples = 2
+priority = 50
+actions = ["cancel"]
+
+[[rules]]
+id = "communication_degraded"
+when = "communication_for_15"
+recover_when = "healthy"
+priority = 40
+severity = "warning"
+actions = ["comms_warning"]
+recovery_actions = ["comms_restored"]
+
+[[rules]]
+id = "communication_failed"
+when = "communication_for_60"
+recover_when = "healthy"
+priority = 40
+severity = "critical"
+actions = ["comms_failed", "pushover_communication_lost", "email_communication_lost"]
+recovery_actions = ["pushover_communication_restored", "email_communication_restored"]
+recovery_samples = 2
+
+[[rules]]
+id = "replace_battery"
+when = "maintenance"
+severity = "warning"
+actions = ["replace_battery", "pushover_battery_replacement", "email_battery_replacement"]
+
+[[rules]]
+id = "overload"
+when = "overload"
+severity = "critical"
+actions = ["overloaded", "pushover_overload", "email_overload"]
+
+[capabilities]
+host_shutdown = "live"
+ups_output = "disabled"
+beeper = "disabled"
+exec = "disabled"
+mitigation = "disabled"
+recovery = "disabled"
+preparation = "disabled"
+pushover = "live"
+email = "live"
+
+[recovery]
+notify = ["pushover_recovery_lockout", "email_recovery_lockout"]
+
+[lifecycle_notifications]
+startup = ["pushover_startup", "email_startup"]
+previous_commitment = ["pushover_previous_commitment", "email_previous_commitment"]
+commitment = ["pushover_commitment", "email_commitment"]
+protection_restored = ["pushover_protection_restored", "email_protection_restored"]
+
+[actions.pushover_utility_lost]
+kind = "notify"
+template = "Sustained utility power loss.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_utility_lost]
+kind = "notify"
+template = "Sustained utility power loss.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_utility_restored]
+kind = "notify"
+template = "Utility power restored and confirmed.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_utility_restored]
+kind = "notify"
+template = "Utility power restored and confirmed.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_low_battery]
+kind = "notify"
+template = "The UPS confirms low battery while on battery.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_low_battery]
+kind = "notify"
+template = "The UPS confirms low battery while on battery.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_communication_lost]
+kind = "notify"
+template = "UPS telemetry has been unavailable for 60 seconds.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_communication_lost]
+kind = "notify"
+template = "UPS telemetry has been unavailable for 60 seconds.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_communication_restored]
+kind = "notify"
+template = "Fresh UPS telemetry has recovered.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_communication_restored]
+kind = "notify"
+template = "Fresh UPS telemetry has recovered.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_battery_replacement]
+kind = "notify"
+template = "The UPS reports that the battery needs replacement.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_battery_replacement]
+kind = "notify"
+template = "The UPS reports that the battery needs replacement.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_overload]
+kind = "notify"
+template = "The UPS reports overload.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_overload]
+kind = "notify"
+template = "The UPS reports overload.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_protection_failure]
+kind = "notify"
+template = "Guardian reported a protection failure or uncertainty. Check the rule and Guardian status.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_protection_failure]
+kind = "notify"
+template = "Guardian reported a protection failure or uncertainty. Check the rule and Guardian status.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_recovery_lockout]
+kind = "notify"
+template = "Automatic workload recovery is locked out.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_recovery_lockout]
+kind = "notify"
+template = "Automatic workload recovery is locked out.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_test]
+kind = "notify"
+template = "Owner-authorized notification test. No UPS fault or shutdown action.\n{host} / UPS {ups} / {rule} ({severity})"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_test]
+kind = "notify"
+template = "Owner-authorized notification test. No UPS fault or shutdown action.\n{host} / UPS {ups} / {rule} ({severity})"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_startup]
+kind = "notify"
+template = "Guardian started. Check current UPS readings and protection availability.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_startup]
+kind = "notify"
+template = "Guardian started. Check current UPS readings and protection availability.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_previous_commitment]
+kind = "notify"
+template = "Guardian recorded a shutdown commitment on an earlier boot.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_previous_commitment]
+kind = "notify"
+template = "Guardian recorded a shutdown commitment on an earlier boot.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_commitment]
+kind = "notify"
+template = "Guardian committed a protective host shutdown.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_commitment]
+kind = "notify"
+template = "Guardian committed a protective host shutdown.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+
+[actions.pushover_protection_restored]
+kind = "notify"
+template = "A requested Guardian protection capability is available again.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json"], timeout_ms = 12000 }
+
+[actions.email_protection_restored]
+kind = "notify"
+template = "A requested Guardian protection capability is available again.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
+retries = 0
+command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }

@@ -1,0 +1,16 @@
+[Unit]
+Description=NUT Guardian Obtuse user narrowly authorized trial request
+
+[Service]
+Type=exec
+User=root
+ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-serve user-trial
+StandardInput=socket
+RuntimeMaxSec=4s
+TimeoutStopSec=1s
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_PTRACE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX

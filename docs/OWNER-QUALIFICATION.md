@@ -1,5 +1,11 @@
 # Owner qualification procedures
 
+For Obtuse, follow the [user-service shutdown qualification](OBTUSE-USER-SHUTDOWN.md).
+The owner selected direct credentials and the existing lingering user unit.
+The system-role credential delegation and scope migration steps below
+apply only to the optional isolated architecture.
+
+
 For the current Obtuse manual-recovery policy, scoped credential delegation
 and physical activation sequence, follow the [0.3.2 physical qualification
 procedures](PHYSICAL-QUALIFICATION-0.3.2.md). The procedures below retain

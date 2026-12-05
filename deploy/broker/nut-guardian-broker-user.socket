@@ -1,0 +1,16 @@
+[Unit]
+Description=NUT Guardian Obtuse user host authorization socket
+
+[Socket]
+ListenStream=/run/nut-guardian-broker/user-poweroff.sock
+Accept=yes
+SocketUser=root
+SocketGroup=obtuse
+SocketMode=0660
+DirectoryMode=0755
+MaxConnections=4
+Backlog=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

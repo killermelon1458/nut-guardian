@@ -1,0 +1,116 @@
+# Obtuse user-service shutdown qualification
+
+The owner selected the existing lingering `obtuse` user service. It
+loads Agent Notify's private configuration and the established Bash
+export environment directly, with `NOTIFY_GUARDIAN_EMAIL_ADDRESS` for
+Gmail. Keep both provider adapters and their rate limits. The account's
+existing groups and the adapters' access to that account's files and
+network are accepted risks. A compromise of the operator account could
+change its Guardian profile or trigger its authorized poweroff policy.
+The opt-in isolated system role remains available for stricter isolation.
+
+Use the root-owned socket broker. `NoNewPrivileges=yes` remains on
+Guardian. The root socket accepts only the fixed probe and shutdown
+operations. It checks kernel peer credentials, the exact user-service
+cgroup, the corresponding user manager's MainPID, the installed root
+binary's executable identity, and a live process handle. The broker
+alone retains `CAP_SYS_PTRACE` to inspect the protected process's
+executable. It has no writable home and issues only the fixed
+irreversible graceful poweroff transaction. No sudo access is granted
+to Guardian. The separate harmless socket can acknowledge requests
+without ever starting a poweroff transaction.
+
+## 1. Confirm the existing observation service boots
+
+Use physical qualification steps 1–2 with console access and approval
+for the reboot. Before reboot, record:
+
+```sh
+systemctl --user is-enabled nut-guardian.service
+loginctl show-user obtuse -p Linger -p RuntimePath
+cat /proc/sys/kernel/random/boot_id
+```
+
+After reboot, use a separate administrator or console account and compare
+Guardian's start time to the first `obtuse` interactive login. Inspect the
+user manager from that administrator shell with
+`sudo systemctl --user --machine=obtuse@.host show nut-guardian.service -p ActiveEnterTimestamp -p MainPID -p NoNewPrivileges`.
+Confirm current OL telemetry and existing live notification capability
+status. No credential provisioning is needed.
+
+## 2. Harmless production authorization trial
+
+Only after separate approval, build the reviewed revision, verify its
+checksum, and install the fixed trial artifacts. The running observation
+unit, native NUT monitor, and broker for real poweroff stay as they were.
+
+```sh
+cd /home/obtuse/git/nut-guardian
+cargo build --release --locked --offline
+sha256sum target/release/nut-guardian
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/nut-guardian
+sudo install -o root -g root -m 0755 target/release/nut-guardian /usr/local/libexec/nut-guardian/nut-guardian
+sudo install -m 0644 deploy/broker/nut-guardian-broker-user-trial.socket deploy/broker/nut-guardian-broker-user-trial@.service /etc/systemd/system/
+install -m 0644 deploy/broker/nut-guardian-user-broker-trial-client.service "$HOME/.config/systemd/user/"
+sudo systemctl daemon-reload
+sudo systemctl start nut-guardian-broker-user-trial.socket
+systemctl --user daemon-reload
+systemctl --user start nut-guardian-user-broker-trial-client.service
+journalctl --user -b -u nut-guardian-user-broker-trial-client.service --no-pager
+/usr/local/libexec/nut-guardian/nut-guardian broker-trial
+sudo systemctl stop nut-guardian-broker-user-trial.socket
+```
+
+Expect the harmless trial unit to acknowledge its requests and the
+interactive same-UID invocation to be rejected. If either differs,
+stop there and inspect both managers' journals. The trial socket is
+never enabled. Removing the trial units afterward is safe and does not
+change the prerequisites for installing the separate real socket.
+
+## 3. Arm only after physical gates and explicit approval
+
+Complete electrical repair, observation of utility transfer, measured
+battery and workload shutdown timing, and smart-switch/BIOS restart
+qualification. Include at least 30 seconds of reserve for a watchdog
+recovery. Review `config/obtuse-armed-user.toml` against the installed
+operator profile. Its 30-second threshold remains provisional.
+Its startup, shutdown commitment, terminal failure, utility restoration
+and protection restoration alerts use the existing delivery routes and
+distinct action IDs. Both UPS output and hooks are disabled.
+
+Keep the monitor online on utility power and back up the operator
+profile and state as described in the physical guide. Confirm that no
+same-scope overrides change Guardian's executable or cgroup, and that no
+system-scope Guardian is running. With explicit approval for real
+authorization and arming:
+
+```sh
+sudo install -m 0644 deploy/broker/nut-guardian-broker-user.socket deploy/broker/nut-guardian-broker-user@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now nut-guardian-broker-user.socket
+deploy/install.sh --user --mode host_shutdown --replace-profile --profile config/obtuse-armed-user.toml
+systemctl --user show nut-guardian.service -p ActiveState -p MainPID -p NoNewPrivileges
+"$HOME/.local/libexec/nut-guardian/nut-guardian" --runtime "$XDG_RUNTIME_DIR/nut-guardian" status --json
+```
+
+The installer backs up the previous profile, refuses a profile change
+without normal online monitoring, and rolls back if startup or the real
+daemon's broker probe fails. Check that host shutdown is requested and
+effective live before an attended physical trial. Current provider
+capability status covers execution eligibility. Provider acceptance
+and delivered messages remain separate evidence.
+
+For a planned return to observation during normal online operation,
+stop and disable the user broker socket, then use the saved observation
+profile with the same installer and
+`--user --mode observation --replace-profile --profile /path/to/saved/guardian.toml`.
+If the running service cannot start, first disable the broker socket to
+revoke authorization, restore the backup profile and unit with mode 0600
+and 0644 respectively, then reload and restart only the user Guardian
+unit. Retain runtime and durable safety records. A broker already
+accepted by PID 1 may be executing an irreversible poweroff transaction.
+
+Obtuse intentionally leaves UPS output available. If needed, the owner
+remotely cycles the downstream smart switch to invoke BIOS AC recovery.
+Physical UPS output control, smart-switch automation, and unattended
+power restoration are outside this deployment.

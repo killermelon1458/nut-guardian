@@ -34,8 +34,8 @@ account cannot use the broker merely by sharing the UID.
 
 The socket protocol accepts one fixed, one-byte query or dispatch request.
 The query reports that the broker accepted the service identity.
-The dispatch can submit only a fixed `systemctl --system --no-block start
-poweroff.target` to PID 1. The daemon never controls a root path, unit name
+The dispatch can submit only a fixed `systemctl --system --no-block --no-ask-password
+--job-mode=replace-irreversibly start poweroff.target` to PID 1. The daemon never controls a root path, unit name
 or argument. The broker and units must be reviewed and installed as root
 from a verified artifact. Leave the executable and parent directories
 root-controlled. Review effective unit overrides and membership of the
@@ -60,6 +60,19 @@ replies to a readiness probe. It has no shutdown operation. It exercises
 the real Unix socket, UID/PID check and system-manager lookup under a
 hardened system unit. The actual trial and PID 1 poweroff authorization
 still require separate approvals. See [owner procedures](OWNER-QUALIFICATION.md).
+
+## Obtuse user role
+
+The approved Obtuse role uses existing user-owned persistent provider
+sources and inherited account groups. The separately authorized user
+socket checks UID, cgroup v2 unit path, user manager MainPID, pinned
+root-installed executable inode and live pidfd. It needs a local user
+manager supporting the systemd machine bridge and Linux pidfds. Its
+root worker retains only CAP_SYS_PTRACE for the executable metadata
+check of the non-dumpable peer. The operator remains trusted to control
+the user unit, environment and profile. These checks do not establish
+a security boundary against a deliberately compromised operator account.
+See [Obtuse procedures](OBTUSE-USER-SHUTDOWN.md).
 
 ## Status and containment
 

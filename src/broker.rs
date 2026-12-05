@@ -22,6 +22,11 @@ use std::{
 
 const HOST: &str = "/run/nut-guardian-broker/poweroff.sock";
 const TRIAL: &str = "/run/nut-guardian-broker/trial.sock";
+const USER_HOST: &str = "/run/nut-guardian-broker/user-poweroff.sock";
+const USER_TRIAL: &str = "/run/nut-guardian-broker/user-trial.sock";
+const OPERATOR: &str = "obtuse";
+const INSTALLED_EXECUTABLE: &str = "/usr/local/libexec/nut-guardian/nut-guardian";
+const USER_TRIAL_UNIT: &str = "nut-guardian-user-broker-trial-client.service";
 
 #[derive(Clone, Copy)]
 pub enum Operation {
@@ -56,11 +61,40 @@ fn peer(fd: RawFd) -> io::Result<libc::ucred> {
     Ok(credentials)
 }
 
-pub fn dedicated_uid() -> Option<u32> {
-    User::from_name("nut-guardian")
+fn named_uid(name: &str) -> Option<u32> {
+    User::from_name(name)
         .ok()
         .flatten()
         .map(|user| user.uid.as_raw())
+}
+
+pub fn dedicated_uid() -> Option<u32> {
+    named_uid("nut-guardian")
+}
+
+pub fn operator_identity() -> bool {
+    let uid = geteuid().as_raw();
+    uid != 0 && named_uid(OPERATOR) == Some(uid)
+}
+
+fn endpoint(trial: bool) -> Option<&'static Path> {
+    let uid = geteuid().as_raw();
+    let socket = if uid != 0 && dedicated_uid() == Some(uid) {
+        if trial {
+            TRIAL
+        } else {
+            HOST
+        }
+    } else if operator_identity() {
+        if trial {
+            USER_TRIAL
+        } else {
+            USER_HOST
+        }
+    } else {
+        return None;
+    };
+    Some(Path::new(socket))
 }
 
 pub fn protect_address_space() -> io::Result<()> {
@@ -73,11 +107,9 @@ pub fn protect_address_space() -> io::Result<()> {
 }
 
 pub fn authorization_present() -> Result<(), &'static str> {
-    if dedicated_uid() != Some(geteuid().as_raw()) {
-        return Err("host broker requires the dedicated nut-guardian account");
-    }
-    trusted_socket(Path::new(HOST))
-        .map_err(|_| "root-controlled host broker socket is absent or unsafe")
+    let path =
+        endpoint(false).ok_or("host broker requires an explicitly supported service account")?;
+    trusted_socket(path).map_err(|_| "root-controlled host broker socket is absent or unsafe")
 }
 
 pub(crate) fn root_stream(path: &Path) -> io::Result<UnixStream> {
@@ -167,17 +199,8 @@ pub fn request(
     timeout_ms: u64,
     trial: bool,
 ) -> Result<(), (&'static str, bool)> {
-    let path = Path::new(if trial { TRIAL } else { HOST });
-    if dedicated_uid() != Some(geteuid().as_raw()) || trusted_socket(path).is_err() {
-        return Err(("broker identity or root-owned socket unavailable", false));
-    }
-    let mut stream = connect_bounded(path).map_err(|_| ("cannot connect to broker", false))?;
-    if peer(stream.as_raw_fd())
-        .ok()
-        .is_none_or(|peer| peer.uid != 0)
-    {
-        return Err(("broker peer is not root", false));
-    }
+    let path = endpoint(trial).ok_or(("broker service account unavailable", false))?;
+    let mut stream = root_stream(path).map_err(|_| ("root broker socket unavailable", false))?;
     let timeout = Some(Duration::from_millis(timeout_ms));
     stream
         .set_read_timeout(timeout)
@@ -206,35 +229,84 @@ fn principal_matches(credentials: libc::ucred, uid: Option<u32>, pid: Option<i32
     uid == Some(credentials.uid) && pid == Some(credentials.pid)
 }
 
-// systemd Accept=yes passes the accepted stream as standard input. This
-// process invokes only a constant PID 1 transaction and runs no external hooks.
-pub fn serve(trial: bool) -> Result<(), String> {
-    if !geteuid().is_root() {
-        return Err("broker server must be socket-activated as root".into());
-    }
-    let unit = if trial {
-        "nut-guardian-broker-trial-client.service"
+fn expected_user_cgroup(uid: u32, unit: &str) -> String {
+    format!("0::/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}")
+}
+
+fn named_main_pid(unit: &str, operator: bool) -> Option<i32> {
+    let mut command = Command::new("/usr/bin/systemctl");
+    if operator {
+        command.args(["--user", "--machine", "obtuse@.host"]);
     } else {
-        "nut-guardian.service"
-    };
-    let credentials = peer(0).map_err(|error| error.to_string())?;
-    let output = Command::new("/usr/bin/systemctl")
-        .args(["--system", "show", "--property=MainPID", "--value", unit])
+        command.arg("--system");
+    }
+    let output = command
+        .args(["show", "--property=MainPID", "--value", unit])
         .env_clear()
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| error.to_string())?;
-    let pid = output
-        .status
-        .success()
-        .then(|| {
-            std::str::from_utf8(&output.stdout)
-                .ok()?
-                .trim()
-                .parse()
-                .ok()
-        })
-        .flatten();
+        .ok()?;
+    output.status.success().then(|| {
+        std::str::from_utf8(&output.stdout)
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    })?
+}
+
+fn process_still_running(pidfd: &OwnedFd) -> bool {
+    let mut state = libc::pollfd {
+        fd: pidfd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // A pidfd becomes readable on exit. Errors fail authorization.
+    unsafe { libc::poll(&mut state, 1, 0) == 0 }
+}
+
+fn verify_user_process(credentials: libc::ucred, unit: &str) -> Option<OwnedFd> {
+    if credentials.uid == 0 || named_uid(OPERATOR) != Some(credentials.uid) {
+        return None;
+    }
+    // Pin the peer process while checking procfs and the user manager.
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, credentials.pid, 0u32) };
+    if raw < 0 {
+        return None;
+    }
+    let pidfd = unsafe { OwnedFd::from_raw_fd(raw as RawFd) };
+    let process = Path::new("/proc").join(credentials.pid.to_string());
+    let cgroup = fs::read_to_string(process.join("cgroup")).ok()?;
+    if cgroup.trim_end() != expected_user_cgroup(credentials.uid, unit) {
+        return None;
+    }
+    let expected = fs::symlink_metadata(INSTALLED_EXECUTABLE).ok()?;
+    if !expected.is_file() || expected.uid() != 0 || expected.mode() & 0o022 != 0 {
+        return None;
+    }
+    let executable = fs::metadata(process.join("exe")).ok()?;
+    if executable.dev() != expected.dev() || executable.ino() != expected.ino() {
+        return None;
+    }
+    let main_pid = named_main_pid(unit, true);
+    if main_pid != Some(credentials.pid) || !process_still_running(&pidfd) {
+        return None;
+    }
+    Some(pidfd)
+}
+
+// systemd Accept=yes passes the accepted stream as standard input. This
+// process invokes only a constant PID 1 transaction and runs no external hooks.
+pub fn serve(trial: bool, operator: bool) -> Result<(), String> {
+    if !geteuid().is_root() {
+        return Err("broker server must be socket-activated as root".into());
+    }
+    let unit = match (operator, trial) {
+        (true, true) => USER_TRIAL_UNIT,
+        (false, true) => "nut-guardian-broker-trial-client.service",
+        (_, false) => "nut-guardian.service",
+    };
+    let credentials = peer(0).map_err(|error| error.to_string())?;
     // Duplicate stdio so this owned UnixStream cannot close the original stdio FD.
     let fd = nix::unistd::dup(0).map_err(|error| error.to_string())?;
     let mut io = unsafe { UnixStream::from_raw_fd(fd) };
@@ -242,11 +314,20 @@ pub fn serve(trial: bool) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     io.set_write_timeout(Some(Duration::from_secs(1)))
         .map_err(|error| error.to_string())?;
-    let result = if principal_matches(credentials, dedicated_uid(), pid) {
+    let user_process = operator
+        .then(|| verify_user_process(credentials, unit))
+        .flatten();
+    let authorized = if operator {
+        user_process.is_some()
+    } else {
+        principal_matches(credentials, dedicated_uid(), named_main_pid(unit, false))
+    };
+    let result = if authorized {
         let mut request = [0; 2];
         let exact =
             io.read_exact(&mut request[..1]).is_ok() && matches!(io.read(&mut request[1..]), Ok(0));
-        match (exact, request[0]) {
+        let peer_alive = user_process.as_ref().is_none_or(process_still_running);
+        match (exact && peer_alive, request[0]) {
             (true, b'P') => true,
             (true, b'S') if trial => true,
             (true, b'S') => Command::new("/usr/bin/systemctl")
