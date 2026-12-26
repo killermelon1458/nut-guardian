@@ -38,6 +38,16 @@ def action_ids(event):
     return [f"{channel}_{event}" for channel in CHANNELS]
 
 
+def pushover_options(event):
+    if event in {"utility_lost", "battery_replacement", "communication_lost", "recovery_lockout"}:
+        return ["--priority", "1", "--sound", "warning"]
+    if event in {"low_battery", "overload", "simulated_shutdown", "commitment"}:
+        return ["--priority", "1", "--sound", "emergency"]
+    if event == "protection_failure":
+        return ["--priority", "1", "--sound", "emergency", "--provider-failure-sound", "warning"]
+    return ["--priority", "0"]
+
+
 def array(items):
     return json.dumps(items)
 
@@ -167,6 +177,8 @@ recovery_actions = ["release_battery_alarm"]
             argv = [str(adapter), channel, *source_args]
             if event == "simulated_shutdown":
                 argv.append("--simulated-decision")
+            if channel == "pushover":
+                argv.extend(pushover_options(event))
             message = f"{description}\n{{host}} / UPS {{ups}} / {{rule}} ({{severity}})"
             if event != "test":
                 message += "\n{snapshot}"

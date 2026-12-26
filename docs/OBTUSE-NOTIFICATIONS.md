@@ -52,6 +52,27 @@ The only credential-file change was appending the dedicated recipient export.
 | Protection unavailable or failed | Registered through `shutdown.failure_notify` for failed prerequisites, terminal shutdown dispatch failure, unconfirmed progress and known state loss. Live shutdown is unarmed. |
 | Recovery lockout | Configured for future workloads. The current profile has no production hooks or workloads. |
 
+## Pushover settings for the generated user profiles
+
+The generator and future armed user profile choose delivery settings per
+action. Existing operator files retain their settings until migrated.
+
+| Events | Sound | Priority |
+| --- | --- | --- |
+| Utility loss, battery replacement, communication loss, recovery lockout | warning | 1 |
+| Low battery, overload, simulated shutdown decision, armed commitment | emergency | 1 |
+| Shutdown unavailable, terminal failure, unconfirmed progress, uncertain safety state | emergency | 1 |
+| Provider availability fault | warning | 1 |
+| Utility, communication or protection restored, startup, previous commitment, test | default (omitted) | 0 |
+
+Priority 1 bypasses quiet hours without requesting repeated delivery or
+acknowledgment. The shared protection failure action uses
+`--provider-failure-sound` for the exact provider availability rules.
+The ordinary `--priority` and `--sound` options apply to Pushover only.
+Without them, critical severity selects priority 1 and all other severities
+select 0, with the sound omitted. The fixed system notification worker
+uses that legacy behavior. Email remains independent.
+
 Every action sends once per activation, with no transport-level retry.
 Guardian's default persistent budgets apply a 60-second per-action
 cooldown, 12 attempts per action per hour and 60 attempts per hour in each

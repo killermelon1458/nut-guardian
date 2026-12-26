@@ -1,16 +1,20 @@
 """Isolated installer, monitor and adapter integration tests."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import socket
 import socketserver
+import sys
 import subprocess
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get("NUT_GUARDIAN_TEST_BINARY", ROOT / "target/release/nut-guardian")).resolve()
@@ -356,6 +360,77 @@ print(json.dumps({'version':1,'outcome':'changed'}),flush=True)
 
 
 class Adapters(unittest.TestCase):
+    def test_obtuse_pushover_actions(self):
+        spec = importlib.util.spec_from_file_location("notify", ROOT / "tools/notify.py")
+        adapter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adapter)
+        generator = ROOT / "tools/obtuse-notification-profile.py"
+        baseline = ROOT / "config/obtuse.toml"
+        profiles = []
+        for extra in ([], ["--armed-user"]):
+            rendered = subprocess.check_output(
+                [sys.executable, generator, baseline, "--enable", "email", "--enable", "pushover", *extra],
+                text=True)
+            profiles.append(tomllib.loads(rendered))
+            if extra:
+                self.assertEqual(rendered, (ROOT / "config/obtuse-armed-user.toml").read_text())
+
+        def send(action, rule, severity="critical", phase=None, fail=False):
+            payload = {"version": 1, "host": "fixture", "message": "fixture",
+                       "event": {"rule": rule, "severity": severity}, "snapshot": {"phase": phase}}
+            with patch.object(sys, "argv", action["command"]["argv"]), \
+                    patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode()))), \
+                    patch.object(adapter, "credentials", return_value=dict.fromkeys(adapter.PUSH_KEYS, "fake")), \
+                    patch.object(adapter, "urlopen") as request:
+                request.return_value.__enter__.return_value.read.return_value = b'{"status":1}'
+                if fail:
+                    request.side_effect = OSError("private fixture value")
+                    with patch.object(sys, "stderr", io.StringIO()) as errors:
+                        self.assertEqual(adapter.main(), 1)
+                        self.assertEqual(errors.getvalue(), "")
+                    request.assert_called_once()
+                    return
+                self.assertEqual(adapter.main(), 0)
+                request.assert_called_once()
+                fields = parse_qs(request.call_args.args[0].data.decode())
+                self.assertFalse(fields.keys() & {"retry", "expire", "callback"})
+                return fields
+
+        for profile in profiles:
+            actions = profile["actions"]
+            for name, action in actions.items():
+                if name.startswith("email_"):
+                    self.assertFalse({"--priority", "--sound"} & set(action["command"]["argv"]))
+                if not name.startswith("pushover_"):
+                    continue
+                event = name.removeprefix("pushover_")
+                rule = {"utility_restored": "utility_lost", "communication_restored": "communication_failed",
+                        "previous_commitment": "lifecycle:startup_after_commitment",
+                        "protection_failure": "host_shutdown_unavailable"}.get(event, event)
+                severity = "warning" if event.startswith("utility_") else "critical"
+                fields = send(action, rule, severity)
+                if event in {"utility_lost", "battery_replacement", "communication_lost", "recovery_lockout"}:
+                    self.assertEqual(fields["sound"], ["warning"])
+                elif event in {"low_battery", "overload", "simulated_shutdown", "commitment", "protection_failure"}:
+                    self.assertEqual(fields["sound"], ["emergency"])
+                else:
+                    self.assertNotIn("sound", fields)
+                self.assertEqual(fields["priority"], ["1" if "sound" in fields else "0"])
+                self.assertEqual(action["retries"], 0)
+            failure = actions["pushover_protection_failure"]
+            for rule in ("email_unavailable", "pushover_unavailable", "notifications_unavailable"):
+                self.assertEqual(send(failure, rule)["sound"], ["warning"])
+            for rule in ("safety_state_uncertain", "shutdown_terminal_failure:low_battery:series-1",
+                         "shutdown_progress_unconfirmed:low_battery:series-1"):
+                self.assertEqual(send(failure, rule)["sound"], ["emergency"])
+        simulated = profiles[0]["actions"]["pushover_simulated_shutdown"]
+        send(simulated, "low_battery", fail=True)
+        for phase, label in (("shutdown_committed", "Simulated shutdown committed."),
+                             ("abnormal", "Commitment has not been confirmed.")):
+            message = send(simulated, "low_battery", phase=phase)["message"][0]
+            self.assertIn(label, message)
+            self.assertIn("No actual host shutdown requested.", message)
+
     def test_trial_uses_a_separate_fixed_socket_and_no_poweroff_executable(self):
         trial = (ROOT / "deploy/broker/nut-guardian-broker-trial@.service").read_text()
         socket = (ROOT / "deploy/broker/nut-guardian-broker-trial.socket").read_text()
@@ -378,6 +453,12 @@ class Adapters(unittest.TestCase):
             urlopen.return_value.__enter__.return_value.read.return_value = b'{"status":1}'
             self.assertTrue(adapter.deliver("pushover", dict.fromkeys(adapter.PUSH_KEYS, "fake"), payload))
             self.assertIn(b"priority=1", urlopen.call_args.args[0].data)
+            self.assertNotIn(b"sound=", urlopen.call_args.args[0].data)
+            payload["event"]["severity"] = "warning"
+            self.assertTrue(adapter.deliver("pushover", dict.fromkeys(adapter.PUSH_KEYS, "fake"), payload))
+            self.assertIn(b"priority=0", urlopen.call_args.args[0].data)
+            with self.assertRaises(ValueError):
+                adapter.deliver("pushover", {}, payload, priority=2)
 
 
 if __name__ == "__main__":

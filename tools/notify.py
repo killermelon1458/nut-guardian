@@ -110,7 +110,8 @@ def email_keys(recipient_env):
     return (*EMAIL_KEYS[:-1], recipient_env or EMAIL_KEYS[-1])
 
 
-def deliver(channel, values, payload, recipient_env=None):
+def deliver(channel, values, payload, recipient_env=None, *, priority=None, sound=None,
+            provider_failure_sound=None):
     title, body, severity = message(payload)
     if channel == "email":
         os.environ["PYTHON_EMAIL_NOTIFY_ENABLE_LOGGING"] = "0"
@@ -123,9 +124,18 @@ def deliver(channel, values, payload, recipient_env=None):
             if recipient_env:
                 return bool(sender.sendEmail(title, body, recipient=values[recipient_env]))
             return bool(sender.sendEmail(title, body))
-    priority = 1 if severity == "critical" else 0
-    data = urlencode({"token": values[PUSH_KEYS[0]], "user": values[PUSH_KEYS[1]],
-                      "title": title[:250], "message": body[:1024], "priority": priority}).encode()
+    if priority is None:
+        priority = 1 if severity == "critical" else 0
+    if priority not in (0, 1):
+        raise ValueError("unsupported Pushover priority")
+    if provider_failure_sound and payload["event"]["rule"] in (
+            "pushover_unavailable", "email_unavailable", "notifications_unavailable"):
+        sound = provider_failure_sound
+    fields = {"token": values[PUSH_KEYS[0]], "user": values[PUSH_KEYS[1]],
+              "title": title[:250], "message": body[:1024], "priority": priority}
+    if sound:
+        fields["sound"] = sound
+    data = urlencode(fields).encode()
     with urlopen(Request("https://api.pushover.net/1/messages.json", data=data), timeout=6) as response:
         return json.loads(response.read(8192))["status"] == 1
 
@@ -139,10 +149,16 @@ def main():
     sources.add_argument("--shell-env", type=Path, help="source the trusted email export file")
     sources.add_argument("--email-descriptor", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--recipient-env", help="email recipient variable in the trusted Bash export file")
+    parser.add_argument("--priority", type=int, choices=(0, 1), help="override Pushover priority")
+    parser.add_argument("--sound", help="Pushover sound ID")
+    parser.add_argument("--provider-failure-sound", help="override sound for provider availability faults")
     parser.add_argument("--simulated-decision", action="store_true",
                         help="label the current simulated shutdown decision")
     parser.add_argument("--project-credentials", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.channel != "pushover" and any(value is not None for value in
+                                          (args.priority, args.sound, args.provider_failure_sound)):
+        parser.error("priority and sound options require pushover")
     try:
         if args.recipient_env and (args.channel != "email" or args.credentials
                                    or not RECIPIENT_ENV.fullmatch(args.recipient_env)):
@@ -181,7 +197,10 @@ def main():
             label = ("Simulated shutdown committed." if phase == "shutdown_committed" else
                      "Simulated shutdown policy triggered. Commitment has not been confirmed.")
             payload["message"] = f"{label} No actual host shutdown requested.\n{payload['message']}"
-        return 0 if deliver(args.channel, values, payload, args.recipient_env) else 1
+        accepted = deliver(args.channel, values, payload, args.recipient_env,
+                           priority=args.priority, sound=args.sound,
+                           provider_failure_sound=args.provider_failure_sound)
+        return 0 if accepted else 1
     except Exception:
         # A provider response can contain request details. Emit no credentials or transport payload.
         return 1
