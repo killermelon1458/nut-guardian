@@ -26,6 +26,29 @@ qualification, independently of automated restoration.
 | `host_recovery = "ups_managed"` | A qualified native NUT controller would request late UPS output interruption and restore output after utility returns. This integration is deferred. Guardian rejects this choice with an armed host profile. The whole UPS load and downstream infrastructure are affected. |
 | `host_recovery = "external"` | An independent controller, or equipment's normal boot-on-power behavior, supplies recovery. Guardian reports the selected strategy and issues no controls. Availability depends on the external mechanism. Relic expects natural boot when the UPS supplies power again. |
 
+## December 27, 2026 unplanned qualification
+
+Guardian 0.3.2 at `d086154` ran the armed user profile. Times are CST (UTC−06:00). The owner reported utility loss and return, receipt of the sustained-outage commitment email, a physically powered-off host, manual recovery using the downstream smart plug and a startup email with prior-boot acceptance evidence.
+
+The first on-battery sample was at 11:14:31.220. The 5-second warning fired at +6.000 s, preparation at +16.001 s and sustained-outage commitment at +30.002 s on the boot clock. The worker started at +30.003 s. Guardian recorded one accepted graceful request, with no retry or escalation. PID 1 reached the poweroff target at 11:15:13.856 and the journal stopped at 11:15:14.039. The next boot began at 11:19:57. Guardian preserved the previous request as history and regained live broker authorization with no new commitment.
+
+The host completed the recorded shutdown sequence. Three external USB filesystems lost connectivity and recorded journal write failures before battery detection. Three containers exceeded Docker's stop timeout. External storage continuity and clean termination of every workload failed. Physical qualification remains partial.
+
+| Requirement | Result | Evidence and remaining work |
+| --- | --- | --- |
+| 1. Controlled reboot | Partially demonstrated | A distinct subsequent boot and automatic startup were observed. The supervised reboot procedure was not performed. |
+| 2. Post-boot monitoring | Passed | Fresh online samples, watchdog, live providers and repeated broker probes. The expected mode for this armed deployment is live. |
+| 3. Wiring and utility transfer | Partially demonstrated | Actual transfer and return observed. Electrical repair, independent outlet timing and protection of external storage remain unverified. |
+| 4. Battery performance | Partially demonstrated | Host operation continued through roughly 43 seconds from detection to journal stop. The owner-reported 404-second estimate does not establish capacity, continuous duration on battery or the required 30-second reserve. |
+| 5. Audible alarm management | Partially demonstrated | Enabled beeper reported by NUT. The December 5 observation covered a temporary mute. Management remains disabled. No commands or alarm playback assessment in this event. |
+| 6. System credential delegation | Unverified | Optional system role outside the selected direct-credential user deployment. |
+| 7. Scope migration | Unverified | Optional system migration and rollback were outside scope. |
+| 8. Harmless broker trial | Passed | December 26 named-unit authentication and same-UID rejection. Actual broker dispatch and acceptance corroborate that path. |
+| 9. Graceful shutdown and recovery | Partially demonstrated | First-attempt acceptance, orderly PID 1 shutdown sequence, owner-observed power-off and manual recovery. External storage failed and three workloads required forced termination. Exact halt and residual reserve are unknown. |
+| 10. UPS output interruption | Unverified | Deferred. No managed output control or unattended recovery was requested. |
+
+The observed shutdown, boot, live probe and manual recovery satisfy the need for a standalone demonstration of that sequence. Repeating it solely to obtain the same evidence is unnecessary. Before any further physical trial, review wiring and external storage power, establish measured load and reserve, and verify workload termination and recovery under supervision. A cold boot with no interactive session remains a separate question.
+
 ## Installed NUT behavior and physical limits
 
 Obtuse has Ubuntu NUT 2.8.1-3.1ubuntu2, `usbhid-ups` and
