@@ -1,10 +1,10 @@
 [Unit]
-Description=NUT Guardian Obtuse user narrowly authorized host request
+Description=NUT Guardian user-service narrowly authorized host request
 
 [Service]
 Type=exec
 User=root
-ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-serve user-host
+ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-serve user-host @OPERATOR@
 StandardInput=socket
 RuntimeMaxSec=4s
 TimeoutStopSec=1s

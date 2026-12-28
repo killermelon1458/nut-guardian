@@ -1,7 +1,8 @@
-# Relic example. DNS availability is prioritized. Qualify notifications and audible alarms before enabling their live modes.
+# Example for a monitoring-only host that should run until the battery is empty.
+# Qualify notifications and audible alarms before enabling their live modes.
 server = "127.0.0.1:3493"
 ups = "ups"
-host = "relic"
+host = "example"
 poll_ms = 5000
 timeout_ms = 400
 retries = 1
@@ -200,13 +201,13 @@ template = "Guardian monitoring started on {host}: {snapshot}"
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "UPS reports OB LB; household DNS may stop when battery output ends on {host}: {snapshot}"
+template = "UPS reports low battery; services on {host} may stop when battery output ends: {snapshot}"
 
 [actions.email_low_battery]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "UPS reports OB LB; household DNS may stop when battery output ends on {host}: {snapshot}"
+template = "UPS reports low battery; services on {host} may stop when battery output ends: {snapshot}"
 
 [actions.push_battery_warning]
 kind = "notify"

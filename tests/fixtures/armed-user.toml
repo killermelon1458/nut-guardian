@@ -1,7 +1,7 @@
-# Reviewed Obtuse user-role profile. Use only after physical and broker qualification.
+# Synthetic armed user-service profile. Values are arbitrary and describe no deployed host.
 server = "127.0.0.1:3493"
-ups = "apc550"
-host = "obtuse"
+ups = "testups"
+host = "fixture"
 poll_ms = 2000
 timeout_ms = 400
 retries = 1
@@ -19,7 +19,7 @@ max_deferral_secs = 10
 [alarm]
 # Enable this and the beeper capability only after owner qualification.
 enabled = false
-# credentials = "/home/obtuse/.config/nut-guardian/beeper.credentials"
+# credentials = "/opt/fixture/beeper.credentials"
 # enable_on_startup = true
 # shutdown_disable_ms = 300
 
@@ -205,166 +205,166 @@ protection_restored = ["pushover_protection_restored", "email_protection_restore
 kind = "notify"
 template = "Sustained utility power loss.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
 
 [actions.email_utility_lost]
 kind = "notify"
 template = "Sustained utility power loss.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_utility_restored]
 kind = "notify"
 template = "Utility power restored and confirmed.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "0"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "0"], timeout_ms = 12000 }
 
 [actions.email_utility_restored]
 kind = "notify"
 template = "Utility power restored and confirmed.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_low_battery]
 kind = "notify"
 template = "The UPS confirms low battery while on battery.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "emergency"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "emergency"], timeout_ms = 12000 }
 
 [actions.email_low_battery]
 kind = "notify"
 template = "The UPS confirms low battery while on battery.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_communication_lost]
 kind = "notify"
 template = "UPS telemetry has been unavailable for 60 seconds.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
 
 [actions.email_communication_lost]
 kind = "notify"
 template = "UPS telemetry has been unavailable for 60 seconds.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_communication_restored]
 kind = "notify"
 template = "Fresh UPS telemetry has recovered.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "0"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "0"], timeout_ms = 12000 }
 
 [actions.email_communication_restored]
 kind = "notify"
 template = "Fresh UPS telemetry has recovered.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_battery_replacement]
 kind = "notify"
 template = "The UPS reports that the battery needs replacement.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
 
 [actions.email_battery_replacement]
 kind = "notify"
 template = "The UPS reports that the battery needs replacement.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_overload]
 kind = "notify"
 template = "The UPS reports overload.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "emergency"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "emergency"], timeout_ms = 12000 }
 
 [actions.email_overload]
 kind = "notify"
 template = "The UPS reports overload.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_protection_failure]
 kind = "notify"
 template = "Guardian reported a protection failure or uncertainty. Check the rule and Guardian status.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "emergency", "--provider-failure-sound", "warning"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "emergency", "--provider-failure-sound", "warning"], timeout_ms = 12000 }
 
 [actions.email_protection_failure]
 kind = "notify"
 template = "Guardian reported a protection failure or uncertainty. Check the rule and Guardian status.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_recovery_lockout]
 kind = "notify"
 template = "Automatic workload recovery is locked out.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "warning"], timeout_ms = 12000 }
 
 [actions.email_recovery_lockout]
 kind = "notify"
 template = "Automatic workload recovery is locked out.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_test]
 kind = "notify"
 template = "Owner-authorized notification test. No UPS fault or shutdown action.\n{host} / UPS {ups} / {rule} ({severity})"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "0"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "0"], timeout_ms = 12000 }
 
 [actions.email_test]
 kind = "notify"
 template = "Owner-authorized notification test. No UPS fault or shutdown action.\n{host} / UPS {ups} / {rule} ({severity})"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_startup]
 kind = "notify"
 template = "Guardian started. Check current UPS readings and protection availability.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "0"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "0"], timeout_ms = 12000 }
 
 [actions.email_startup]
 kind = "notify"
 template = "Guardian started. Check current UPS readings and protection availability.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_previous_commitment]
 kind = "notify"
 template = "Guardian recorded a shutdown commitment on an earlier boot.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "0"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "0"], timeout_ms = 12000 }
 
 [actions.email_previous_commitment]
 kind = "notify"
 template = "Guardian recorded a shutdown commitment on an earlier boot.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_commitment]
 kind = "notify"
 template = "Guardian committed a protective host shutdown.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "1", "--sound", "emergency"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "1", "--sound", "emergency"], timeout_ms = 12000 }
 
 [actions.email_commitment]
 kind = "notify"
 template = "Guardian committed a protective host shutdown.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }
 
 [actions.pushover_protection_restored]
 kind = "notify"
 template = "A requested Guardian protection capability is available again.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/home/obtuse/.config/agent-notify/config.json", "--priority", "0"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "pushover", "--credentials", "/opt/fixture/pushover.json", "--priority", "0"], timeout_ms = 12000 }
 
 [actions.email_protection_restored]
 kind = "notify"
 template = "A requested Guardian protection capability is available again.\n{host} / UPS {ups} / {rule} ({severity})\n{snapshot}"
 retries = 0
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 12000 }
+command = { argv = ["/opt/fixture/notify.py", "email", "--shell-env", "/opt/fixture/email.env", "--recipient-env", "FIXTURE_EMAIL_ADDRESS"], timeout_ms = 12000 }

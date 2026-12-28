@@ -12,10 +12,21 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 MAX_CONTEXT = 128 * 1024
-EMAIL_KEYS = ("OBTUSE_SMTP_SERVER", "OBTUSE_SMTP_PORT", "OBTUSE_EMAIL_USERNAME",
-              "OBTUSE_EMAIL_PASSWORD", "OBTUSE_EMAIL_DEFAULT_RECIPIENT")
-RECIPIENT_ENV = re.compile(r"(?:OBTUSE_EMAIL_[A-Z0-9_]*RECIPIENT|NOTIFY_[A-Z0-9_]+_EMAIL_ADDRESS)")
-PUSH_KEYS = ("NOTIFY_PUSHOVER_APP_TOKEN", "NOTIFY_PUSHOVER_MALACHI_USER_KEY")
+DEFAULT_PREFIX = "NUT_GUARDIAN"
+EMAIL_FIELDS = ("SMTP_SERVER", "SMTP_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD", "EMAIL_DEFAULT_RECIPIENT")
+PUSH_FIELDS = ("PUSHOVER_APP_TOKEN", "PUSHOVER_USER_KEY")
+
+
+def prefixed(prefix, fields):
+    return tuple(f"{prefix}_{field}" for field in fields)
+
+
+# Canonical names. Source files may use another prefix through --env-prefix.
+EMAIL_KEYS = prefixed(DEFAULT_PREFIX, EMAIL_FIELDS)
+PUSH_KEYS = prefixed(DEFAULT_PREFIX, PUSH_FIELDS)
+PROJECTED_RECIPIENT = f"{DEFAULT_PREFIX}_EMAIL_RECIPIENT"
+ENV_PREFIX = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+RECIPIENT_ENV = re.compile(r"[A-Z][A-Z0-9_]*_(?:EMAIL_ADDRESS|RECIPIENT)")
 LINE = re.compile(r"""(?:export\s+)?([A-Z][A-Z_0-9]*)\s*=\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s#]+))\s*(?:\#.*)?""")
 
 
@@ -61,13 +72,16 @@ def credential_bundle(path, channel, recipient_env=None):
     return values
 
 
-def credentials(path, keys):
+def credentials(path, channel, prefix=DEFAULT_PREFIX):
+    """Read one private file and return its values under the canonical names."""
+    canonical = EMAIL_KEYS if channel == "email" else PUSH_KEYS
+    keys = prefixed(prefix, EMAIL_FIELDS if channel == "email" else PUSH_FIELDS)
     data = private_file(path)
     if data.lstrip().startswith("{"):
         decoded = json.loads(data)
-        if keys == PUSH_KEYS and "pushover" in decoded:
-            return dict(zip(keys, (decoded["pushover"]["token"], decoded["pushover"]["user"])))
-        return {key: decoded[key] for key in keys}
+        if channel == "pushover" and "pushover" in decoded:
+            return dict(zip(canonical, (decoded["pushover"]["token"], decoded["pushover"]["user"])))
+        return {name: decoded[key] for name, key in zip(canonical, keys)}
     result = {}
     for line in data.splitlines():
         match = LINE.fullmatch(line.strip())
@@ -75,15 +89,16 @@ def credentials(path, keys):
             result[match.group(1)] = next(value for value in match.groups()[1:] if value is not None)
     if set(result) != set(keys):
         raise ValueError("credential file lacks required literal keys")
-    return result
+    return {name: result[key] for name, key in zip(canonical, keys)}
 
 
-def source_email_environment(path, simulated_decision, recipient_env, project=False):
+def source_email_environment(path, simulated_decision, recipient_env, prefix, project=False):
     # Bash reads the already validated file descriptor. Standard input still
     # carries Guardian's event. Shell and library output must stay private.
     descriptor = open_private(path)
     os.set_inheritable(descriptor, True)
-    fields = " ".join(f'"${{{key}:?}}"' for key in email_keys(recipient_env))
+    fields = " ".join(f'"${{{key}:?}}"' for key in (*prefixed(prefix, EMAIL_FIELDS[:-1]),
+                                                      recipient_env or f"{prefix}_{EMAIL_FIELDS[-1]}"))
     os.execve("/bin/bash", [
         "/bin/bash", "--noprofile", "--norc", "-c",
         'exec 2>/dev/null; source "$1" >/dev/null || exit 1; '
@@ -149,6 +164,8 @@ def main():
     sources.add_argument("--shell-env", type=Path, help="source the trusted email export file")
     sources.add_argument("--email-descriptor", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--recipient-env", help="email recipient variable in the trusted Bash export file")
+    parser.add_argument("--env-prefix", default=DEFAULT_PREFIX,
+                        help="prefix of the credential names in the source file (default: %(default)s)")
     parser.add_argument("--priority", type=int, choices=(0, 1), help="override Pushover priority")
     parser.add_argument("--sound", help="Pushover sound ID")
     parser.add_argument("--provider-failure-sound", help="override sound for provider availability faults")
@@ -160,6 +177,8 @@ def main():
                                           (args.priority, args.sound, args.provider_failure_sound)):
         parser.error("priority and sound options require pushover")
     try:
+        if not ENV_PREFIX.fullmatch(args.env_prefix):
+            return 1
         if args.recipient_env and (args.channel != "email" or args.credentials
                                    or not RECIPIENT_ENV.fullmatch(args.recipient_env)):
             return 1
@@ -167,7 +186,8 @@ def main():
             if args.channel != "email":
                 return 1
             if args.shell_env:
-                source_email_environment(args.shell_env, args.simulated_decision, args.recipient_env, args.project_credentials)
+                source_email_environment(args.shell_env, args.simulated_decision, args.recipient_env,
+                                         args.env_prefix, args.project_credentials)
         if args.email_descriptor is not None:
             with os.fdopen(args.email_descriptor, "rb") as stream:
                 fields = stream.read(32769).split(b"\0")
@@ -178,12 +198,14 @@ def main():
         elif args.credential_bundle:
             values = credential_bundle(args.credential_bundle, args.channel, args.recipient_env)
         else:
-            values = credentials(args.credentials, EMAIL_KEYS if args.channel == "email" else PUSH_KEYS)
+            values = credentials(args.credentials, args.channel, args.env_prefix)
         if args.project_credentials:
             if not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
                 return 1
             # This mode is used exclusively as the producer of a root-owned
             # runtime credential transfer. Never run it in a diagnostic shell.
+            if args.recipient_env:
+                values[PROJECTED_RECIPIENT] = values.pop(args.recipient_env)
             json.dump(values, sys.stdout)
             return 0
         raw = sys.stdin.buffer.read(MAX_CONTEXT + 1)

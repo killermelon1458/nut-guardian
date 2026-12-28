@@ -1318,7 +1318,7 @@ pub fn validate_host_deployment(config: &Config) -> Result<(), String> {
         return Err("host deployment requires explicitly armed host shutdown".into());
     }
     validate_live_paths(config)?;
-    if crate::broker::operator_identity() {
+    if crate::broker::user_service_identity() {
         return Ok(());
     }
     let profile = config.effective_profile();
@@ -1362,7 +1362,7 @@ mod tests {
         };
         assert!(deadline <= Instant::now());
         let mut cfg: Config =
-            toml::from_str(include_str!("../config/obtuse-armed-user.toml")).unwrap();
+            toml::from_str(include_str!("../tests/fixtures/armed-user.toml")).unwrap();
         cfg.alarm.credentials = Some("/does-not-exist".into());
         let (detail, outcome) = beeper_command(&cfg, crate::nut::Beeper::Disable, Some(deadline));
         assert_eq!(outcome, Outcome::Uncertain);
@@ -1414,7 +1414,8 @@ mod tests {
 
     #[test]
     fn notification_failure_and_timeout_are_reported() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         let pick = Pick {
             incident: "test".into(),
             rule: "test".into(),
@@ -1448,7 +1449,8 @@ mod tests {
 
     #[test]
     fn dry_run_never_spawns_external_production_actions_or_beeper() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         config.actions.insert(
             "test".into(),
             Action::Exec {
@@ -1500,7 +1502,8 @@ mod remediation_tests {
 
     #[test]
     fn broker_boundary_is_fixed_and_dry_run_or_denial_never_submits() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         assert_eq!(
             shutdown_with(
                 &config,
@@ -1527,7 +1530,8 @@ mod remediation_tests {
 
     #[test]
     fn failed_notifications_cannot_queue_a_generic_command() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         config.mode = Mode::HostShutdown;
         let command = |path: &str| Command {
             argv: vec![path.into()],
@@ -1599,7 +1603,8 @@ mod workload_tests {
             ("email", "pushover"),
             ("both", "none"),
         ] {
-            let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+            let mut config: Config =
+                toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
             for channel in ["pushover", "email"] {
                 let stall_arg = if stalled == "both" { channel } else { stalled };
                 config.actions.insert(
@@ -1672,7 +1677,8 @@ mod workload_tests {
 
     #[test]
     fn critical_alert_uses_reserved_lane_when_routine_provider_is_stalled() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         for (name, command) in [("routine", "/usr/bin/sleep"), ("critical", "/usr/bin/true")] {
             config.actions.insert(
                 name.into(),
@@ -1731,7 +1737,8 @@ mod workload_tests {
 
     #[test]
     fn stalled_workload_leaves_other_recovery_and_shutdown_dispatch_available() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         config.mode = Mode::HostShutdown;
         config.alarm.enabled = false;
         let command = |script: &str, timeout_ms| Command {

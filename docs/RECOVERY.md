@@ -95,8 +95,7 @@ outcome. Idempotent hook behavior and the action and incident IDs are essential.
 
 Independent workload identities use bounded execution lanes. A shared identity
 keeps execution mutually exclusive while other lanes can run mitigation and
-recovery. The queue is bounded, and the installer does not enable hooks on
-Obtuse. The process-group limit still applies to hooks that create a separate
+recovery. The queue is bounded, and the installer does not enable hooks. The process-group limit still applies to hooks that create a separate
 session or perform remote work.
 
 Each recovery attempt must be recorded by the durable writer before execution.

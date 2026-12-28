@@ -1,6 +1,6 @@
 # Execution and privilege boundaries
 
-## Observation on Obtuse
+## User service
 
 The user unit runs under the owner account. That account controls its
 configuration, executable, runtime controls and state. Use a dedicated
@@ -13,8 +13,8 @@ Both services use NoNewPrivileges, a private runtime directory, a limited
 address-family set and control-group cleanup. The system unit also sets an
 empty capability bounding set, private devices and temporary files,
 read-only home access and protections for namespaces, cgroups and kernel
-interfaces. Obtuse's user manager rejected the capability bounding set in the
-0.2 deployment trial and the installer rolled back. The user unit relies on
+interfaces. A user manager can reject a capability bounding set, so the user
+unit omits it and relies on
 its ordinary UID and NoNewPrivileges, with zero effective capabilities.
 Generic syscall, W^X and outbound-IP filters need a role-specific review
 because adapters may need runtimes and remote endpoints. The numeric
@@ -22,9 +22,7 @@ systemd exposure score is contextual evidence.
 
 ## Fixed-operation host broker
 
-Obtuse has Polkit 124 and systemd 255.4. The old non-root
-`pkcheck --detail` request was rejected with exit 127, even before a policy
-rule could handle the unit name and verb. The new interface uses a systemd
+The broker does not depend on Polkit rules. It uses a systemd
 socket-activated, root-controlled broker. It uses the kernel's
 `SO_PEERCRED` identity and compares both the dedicated account UID and the
 peer PID with the fixed system unit's MainPID. The service makes itself
@@ -51,7 +49,7 @@ commands. Worker cgroups, stripped capabilities, NoNewPrivileges and
 narrow read-only credential mounts replace the user-manager dependency.
 Root-review adapter code, worker UID, effective unit overrides and the
 contained credential paths. Configure the system notifier only after
-an approved VM exercise. See [VM procedure](VM-QUALIFICATION-0.3.1.md). The root and kernel trust
+an approved VM exercise. See [qualification](QUALIFICATION.md#disposable-virtual-machine). The root and kernel trust
 boundary includes PID 1 and systemd. Inspect all overrides, environment
 files and writable dependencies before activation.
 
@@ -59,12 +57,13 @@ The separate trial socket authorizes the fixed trial service's MainPID and
 replies to a readiness probe. It has no shutdown operation. It exercises
 the real Unix socket, UID/PID check and system-manager lookup under a
 hardened system unit. The actual trial and PID 1 poweroff authorization
-still require separate approvals. See [owner procedures](OWNER-QUALIFICATION.md).
+still require separate approvals. See [qualification](QUALIFICATION.md#system-role-broker-trial).
 
-## Obtuse user role
+## User-service shutdown role
 
-The approved Obtuse role uses existing user-owned persistent provider
-sources and inherited account groups. The separately authorized user
+This role uses the operator account's own provider credentials and groups.
+The root-owned broker unit names the one operator account it accepts. A
+missing, unknown or root account is refused. The user
 socket checks UID, cgroup v2 unit path, user manager MainPID, pinned
 root-installed executable inode and live pidfd. It needs a local user
 manager supporting the systemd machine bridge and Linux pidfds. Its
@@ -72,7 +71,7 @@ root worker retains only CAP_SYS_PTRACE for the executable metadata
 check of the non-dumpable peer. The operator remains trusted to control
 the user unit, environment and profile. These checks do not establish
 a security boundary against a deliberately compromised operator account.
-See [Obtuse procedures](OBTUSE-USER-SHUTDOWN.md).
+See [the user-service procedure](USER-SHUTDOWN.md).
 
 ## Status and containment
 
@@ -92,7 +91,7 @@ mismatched uid/gid and cannot undo an operation already delegated to
 another service or host. Privileged hooks and externally delegated work
 need their own independently reviewed containment.
 
-## 0.3.2 system notifier isolation
+## System notifier isolation
 
 The two armed-system notifier workers use distinct PID 1 DynamicUser
 identities and empty supplementary-group directives. The source owner
@@ -112,4 +111,4 @@ and block private address ranges, with explicit DNS stub exceptions.
 This is neither a provider-specific public IP allowlist nor a firewall
 substitute on kernels that lack the required cgroup BPF support.
 Production provisioning requires separate authorization. See
-[physical procedure 6](PHYSICAL-QUALIFICATION-0.3.2.md).
+[credential provisioning](QUALIFICATION.md#system-role-notification-credentials).

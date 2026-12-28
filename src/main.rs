@@ -58,7 +58,9 @@ fn cli() -> Result<(), String> {
     }
     let command = args.next().unwrap_or_else(|| "help".into());
     let operand = args.next();
-    if args.next().is_some() {
+    // Only the root-owned user broker unit supplies a second operand.
+    let operator = args.next();
+    if args.next().is_some() || (operator.is_some() && command != "broker-serve") {
         return Err("unexpected argument".into());
     }
     let require_none = || {
@@ -153,11 +155,14 @@ fn cli() -> Result<(), String> {
         return runtime::run_with_warning(Arc::new(profile), &paths, problem);
     }
     if command == "broker-serve" {
-        return match operand.as_deref() {
-            Some("host") => broker::serve(false, false),
-            Some("user-host") => broker::serve(false, true),
-            Some("trial") => broker::serve(true, false),
-            Some("user-trial") => broker::serve(true, true),
+        return match (operand.as_deref(), operator.as_deref()) {
+            (Some("host"), None) => broker::serve(false, None),
+            (Some("trial"), None) => broker::serve(true, None),
+            (Some("user-host"), Some(name)) => broker::serve(false, Some(name)),
+            (Some("user-trial"), Some(name)) => broker::serve(true, Some(name)),
+            (Some("user-host" | "user-trial"), None) => {
+                Err("the user broker unit must name its operator account".into())
+            }
             _ => Err("expected broker role".into()),
         };
     }

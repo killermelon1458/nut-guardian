@@ -1,6 +1,10 @@
 # Shutdown policy
 
-## Obtuse dry-run thresholds
+## Example thresholds
+
+These are the values in `config/example.toml`. They illustrate the timing model and
+are not recommendations. Set thresholds in the host profile and
+[qualify](QUALIFICATION.md) them against the real UPS and load.
 
 | Observation | Eligibility and action |
 | --- | --- |
@@ -18,7 +22,7 @@
 | Fresh `RB` | Battery maintenance event |
 | Fresh `OVER` | High-severity overload event |
 | UPS-reported load and estimated runtime | Advisory readings excluded from protection |
-| Hooks, beep controls and external alert delivery | Disabled in the installed initial profile |
+| Hooks, beep controls and external alert delivery | Disabled in the example |
 
 Polling is every 2 s with up to two 400 ms acquisitions per cycle. Durations
 start at observation, so eligibility is evaluated at polling resolution.
@@ -83,11 +87,11 @@ only after confirmed restoration.
 
 ## Modes and native NUT
 
-- `dry_run` records simulated host and beeper effects. Obtuse uses this mode
-  with external notifications, production hooks and beeper control off.
+- `dry_run` records simulated host and beeper effects. External
+  notifications, hooks and beeper control have their own capability settings.
 - `host_shutdown` can submit a real request only when explicitly armed,
-  using a dedicated account and the separately installed fixed systemd
-  broker. See [Security](SECURITY.md). The repository never grants that
+  through the separately installed fixed systemd broker, in the
+  [system role](SECURITY.md) or the [user-service role](USER-SHUTDOWN.md). The repository never grants that
   authorization as part of a dry-run install.
 - `nut_managed` represents future native coordination. Armed mode is
   rejected until a distinct UPS-output broker and full shutdown sequence
@@ -98,8 +102,8 @@ NUT 2.8.1 primary `upsmon` may publish FSD, coordinate clients, set
 hook checks that flag with `upsmon -K` before commanding UPSes off.
 `upssched` can run timers within that native flow. Guardian records an
 external FSD as a critical event and leaves native control with its owner.
-FSD has no place in cancellable Guardian preparation. On Obtuse, the
-original native monitor stays masked. Host poweroff, UPS output shutdown,
+FSD has no place in cancellable Guardian preparation. Do not run a
+native `upsmon` shutdown policy for the same host alongside Guardian. Host poweroff, UPS output shutdown,
 utility restoration and BIOS AC recovery are distinct events that need
 their own qualification.
 [NUT 2.8.1 upsmon](https://github.com/networkupstools/nut/blob/v2.8.1/clients/upsmon.c) · [NUT upssched](https://networkupstools.org/docs/man/upssched.html)

@@ -122,8 +122,7 @@ generic exec.
 An existing profile without this table keeps its legacy dry-run behavior,
 including its explicitly configured notification adapters. Older live
 generic actions, hooks and alarm commands require explicit opt-in. The
-Obtuse profile needs no migration because it has no outbound adapters,
-managed alarms or production hooks. The installer verifies the existing
+installer verifies the existing
 operator configuration before replacing the unit or executable.
 
 Routine notify and generic exec use `[action_budget]` defaults of
@@ -179,7 +178,7 @@ low battery persists.
 `host_recovery` defaults to `"manual"`. Use `"external"` to describe
 an independent recovery mechanism. Neither mode implements remote
 power control. `"ups_managed"` is a deferred strategy and cannot be
-armed. See [physical qualification](PHYSICAL-QUALIFICATION-0.3.2.md).
+armed. See [qualification](QUALIFICATION.md).
 
 `[shutdown]` now treats fresh emergency evidence separately.
 `emergency_retry_secs = 2` is the interval inside a series with

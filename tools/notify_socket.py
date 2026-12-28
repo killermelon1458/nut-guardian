@@ -9,7 +9,7 @@ import socket
 import struct
 import subprocess
 
-from notify import credential_bundle
+from notify import PROJECTED_RECIPIENT, credential_bundle
 
 LIMIT = 128 * 1024
 
@@ -23,7 +23,7 @@ def exchange(stream, channel, credential_path, adapter, allowed_uid):
     with stream.makefile("rb") as request:
         data = request.read(LIMIT + 1)
     if data == b"P":
-        credential_bundle(credential_path, channel, "NOTIFY_GUARDIAN_EMAIL_ADDRESS" if channel == "email" else None)
+        credential_bundle(credential_path, channel, PROJECTED_RECIPIENT if channel == "email" else None)
         if channel == "email":
             from python_email_notify import EmailSender
             return callable(EmailSender)
@@ -36,7 +36,7 @@ def exchange(stream, channel, credential_path, adapter, allowed_uid):
     argv = ["/usr/bin/python3", str(adapter), channel]
     argv.extend(["--credential-bundle", str(credential_path)])
     if channel == "email":
-        argv.extend(["--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"])
+        argv.extend(["--recipient-env", PROJECTED_RECIPIENT])
     # Armed system notifications do not use the observation-profile
     # simulated-decision action. Their normal templates remain unchanged.
     return subprocess.run(argv, input=data[1:], stdout=subprocess.DEVNULL,

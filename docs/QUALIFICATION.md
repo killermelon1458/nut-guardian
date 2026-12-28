@@ -1,90 +1,122 @@
-# Obtuse qualification, 2026-12-04 CST
+# Qualifying a host
 
-Implementation commit `ddbb77d` on local branch `master`. The release
-was built with Rust 1.85.1 from the committed Cargo.lock and deployed using
-`deploy/install.sh --user --profile config/obtuse.toml`. The systemd user
-manager runs with linger enabled. The system-wide installer path is available
-for a separately requested deployment and requires the owner's sudo password.
-No owner command is needed for the installed dry-run user service.
+Software tests cannot prove that a particular UPS, battery, wiring arrangement or
+workload behaves as expected. Use this guide to qualify each host. Record the
+results, chosen thresholds and remaining risks in that host's own documentation.
 
-## Live evidence
+Every step that reboots a host, moves a load to battery, changes NUT permissions or
+sends a real message needs the owner's approval. Resolve known wiring faults with a
+qualified electrician first.
 
-- The service is enabled and active as `obtuse`, UID/GID 1000, with zero
-  effective capabilities and `NoNewPrivs=1`. One established local connection
-  terminates at `127.0.0.1:3493`. Guardian opens no listener.
-- Repeat installation verified the existing configuration checksum.
-  Restart moved from PID 1479041 to 1479404, retained the state checksum and
-  returned healthy online telemetry in dry-run mode. The profile and durable
-  state are mode 0600. The installed executable is mode 0755, with unprivileged
-  ownership suitable for the user-manager deployment.
-- `nut-server` and `nut-driver@apc550` remained active with their earlier
-  2026-12-03 22:46:17 CST start timestamp. `nut-monitor` remained masked and
-  inactive. Capability discovery reported enable, disable and mute. Live
-  beeper status was enabled. Guardian issued no hardware write.
-- Journal, chronological text audit, JSONL audit and JSONL telemetry were
-  observed. The three final telemetry records were 60.002 and 60.003 seconds
-  apart, all healthy. The state file's modification timestamp remained at
-  restart throughout the quiet sample. Size-triggered rotation and retention were exercised using isolated
-  files. The production profile rotates by size or UTC day and delegates
-  deletion. The existing Retention Engine successfully parsed the example
-  job and selected a fixture archive while excluding the active log and an
-  unrelated file. The canonical job table was left as found.
-- Resource measurement over 125 seconds, 26 observations, 7 threads:
-  **0.016% of one core, 4,036 KiB median RSS and 4,052 KiB peak RSS**. Runtime status snapshots use the systemd runtime directory.
-  Long-term resource behavior and physical Raspberry Pi performance are
-  outside this sample.
+| Step | What it establishes |
+| --- | --- |
+| 1. Reboot | Guardian starts at boot, before login, with fresh telemetry and no commitment carried over from an earlier boot |
+| 2. Utility transfer | `OB` and `OL` arrive promptly and in the right order. Watch with `upsc UPS@HOST ups.status` |
+| 3. Battery reserve | Usable time under a measured load, compared with the threshold, the full shutdown time and a margin for a service restart |
+| 4. Audible alarm | The commands and reported states in [BEEPER.md](BEEPER.md) match what is heard |
+| 5. Broker trial | The harmless trial in [USER-SHUTDOWN.md](USER-SHUTDOWN.md) or the system-role trial below |
+| 6. Graceful shutdown | Commitment, broker acceptance, workload stop times, storage and final poweroff in an attended test |
+| 7. Recovery | How the host actually returns: operator action, firmware power-on or an external controller |
 
-## Automated coverage
+## Load and runtime readings
 
-- 25 Rust tests passed. They cover protocol deadlines, missing and stale
-  data, contradictory flags, disconnect/reconnect, rule gates, hysteresis,
-  online and battery communication loss, same-boot restart timing and wall
-  adjustments, protection arbitration, emergency bypass, hook timeouts,
-  workload ownership, recovery attempts/lockout, notification failures,
-  beeper capabilities/authorization/retry/reconciliation, full disk and
-  corrupt state, rotation/retention and dry-run execution.
-- Four Python integration tests passed. They cover mock providers, the
-  installer and configuration preservation with automatic rollback, isolated
-  daemon rotation, and a persistent NUT read-only simulation with restart and
-  dry-run commitment/restoration.
-- Clippy with warnings denied, rustfmt check, and installer shell syntax checks
-  passed. Simulated decisions used separate state/logs and no live protection
-  or instant-command credentials.
+Treat `ups.load` and `battery.runtime` as advisory until compared with an independent
+meter. Some units report a stale or coarse load while online and a different one on
+battery. Two signs of an unreliable value are no change when equipment is added and a
+jump at transfer. `tools/correlate.py` records UPS, CPU and GPU readings together for
+such a comparison. Keep the measured load, including short peaks, below both the VA
+and watt ratings.
 
-## Release binaries
+## Choosing thresholds
 
-| Build | Bytes | Verification |
-| --- | ---: | --- |
-| x86_64 GNU | 2,062,856 | Installed on Obtuse |
-| x86_64 musl | 2,158,536 | Native configuration smoke test |
-| ARMv6 hard-float musl | 1,790,528 | EABI hard-float and v6 attributes, QEMU ARM1176 configuration and emergency replay |
-| AArch64 musl | 1,723,656 | QEMU Cortex-A53 configuration smoke test |
+Thresholds are host policy and live in the profile. Check them without hardware by
+replaying synthetic samples:
 
-```text
-b91619cc6ebaaf4b99b29172c5e3975a58e0d5c10072674f88a78f321f4b64c3  target/release/nut-guardian
-d2f34ef6800b4258b1d7aa8a32d5d71cf4f7c776c70277c099358003227f1554  target/x86_64-unknown-linux-musl/release/nut-guardian
-7a33390b4e9220b8b73e12e9192c8503024185a3ecdfa6c2aa5fa13312b6a85c  target/arm-unknown-linux-musleabihf/release/nut-guardian
-268d6e15110e2d7599566ccf1ca337ff95a650e1488e83a1c55a715b7d65b7f6  target/aarch64-unknown-linux-musl/release/nut-guardian
+```sh
+nut-guardian --config PROFILE validate
+nut-guardian --config PROFILE simulate samples.jsonl
 ```
 
-## Deferred qualification
+`validate` checks syntax, known fields, references and safety rules. It cannot tell
+whether a threshold suits the battery. `simulate` shows which decisions a sequence of
+readings produces and never runs an effect.
 
-The installed profile has no production hooks, native NUT shutdown, real
-host poweroff, beeper command, UPS output action or external notification
-delivery enabled. PythonEmailNotify imported successfully on Obtuse.
-Provider delivery tests used mocks. Test live delivery only by an explicit
-notification test after configuring the desired channels. The system-unit
-administrator path remains uninstalled. Native NUT integration is a scaffold
-that needs a dedicated laboratory qualification before use.
+## System-role broker trial
 
-No trusted read-only SSH route to Relic was available. The exact OS, kernel,
-systemd compatibility and UPS capabilities there remain unknown. The static
-ARMv6 build is available for a subsequent authorized physical test.
-The minimal profile disables routine telemetry files and journal output and
-keeps warning events and durable state. See [architecture](ARCHITECTURE.md)
-and [beeper qualification](BEEPER.md).
+On a target with none of the trial paths installed, and with approval for the root
+changes:
 
-The load issue is documented in the independent
-[load investigation](LOAD-INVESTIGATION.md). The known grounding fault and
-unexplained alarm require qualified electrical review and owner approval
-before active testing.
+```sh
+getent passwd nut-guardian || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin nut-guardian
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/nut-guardian
+sudo install -o root -g root -m 0755 target/release/nut-guardian /usr/local/libexec/nut-guardian/nut-guardian
+sudo install -o root -g root -m 0644 deploy/broker/nut-guardian-broker-trial.socket deploy/broker/nut-guardian-broker-trial@.service deploy/broker/nut-guardian-broker-trial-client.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start nut-guardian-broker-trial.socket
+sudo systemctl start nut-guardian-broker-trial-client.service
+sudo -u nut-guardian /usr/local/libexec/nut-guardian/nut-guardian broker-trial
+sudo journalctl -b -u 'nut-guardian-broker-trial*' --no-pager
+```
+
+The trial service must succeed and the manual call must be rejected. To undo the
+trial, stop the socket and client, remove the three unit files and run
+`sudo systemctl daemon-reload`.
+
+## System-role notification credentials
+
+The system role gives each notification worker only its own credentials. The account
+that owns the source files runs:
+
+```sh
+./deploy/delegate-notification-credentials.sh --pushover-credentials FILE \
+    --email-env FILE --recipient-env NAME [--env-prefix PREFIX]
+sudo install -m 0644 deploy/notifier/*.socket deploy/notifier/*@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start nut-guardian-notify-pushover.socket nut-guardian-notify-email.socket
+```
+
+The root-only copies disappear at reboot, so provision them again or add a reviewed
+boot service. The workers cannot reach private address ranges, which also blocks a
+private SMTP relay.
+
+## Moving between user and system scope
+
+```sh
+./deploy/migrate.sh to-system /absolute/path/to/reviewed-system.toml observation
+./deploy/migrate.sh to-user /absolute/path/to/user-profile.toml observation
+```
+
+The tool refuses to run during an outage, a communication fault or a pending
+shutdown, and restores the original scope if the new one fails to start.
+
+## Disposable virtual machine
+
+`tools/qualification-vm.sh` creates a marked guest, and the other `qualification-vm-*`
+scripts exercise the broker and notification workers inside it with synthetic
+credentials and a fake NUT server. Use it to test broker changes before they reach a
+real host. The guest scripts refuse to run anywhere else.
+
+The example uses an [Ubuntu Noble cloud image](https://cloud-images.ubuntu.com/noble/).
+Choose a release directory and a location with about 5 GB free.
+
+```sh
+work=$(mktemp -d /path/with/space/.nut-guardian-vm-031.XXXXXXXX)
+origin=https://cloud-images.ubuntu.com/noble/RELEASE
+curl -fsSL "$origin/SHA256SUMS" -o "$work/SHA256SUMS"
+curl -fsSL "$origin/noble-server-cloudimg-amd64.img" -o "$work/noble-server-cloudimg-amd64.img"
+(cd "$work" && sha256sum --check --ignore-missing SHA256SUMS)
+tools/qualification-vm.sh boot "$work"
+git archive HEAD README.md config deploy docs hooks tests/fixtures tools |
+  tools/qualification-vm.sh ssh "$work" 'mkdir -p guardian-qual && tar -x -C guardian-qual'
+tar -c target/release/nut-guardian |
+  tools/qualification-vm.sh ssh "$work" 'tar -x -C guardian-qual'
+# User-service role. For the system role use qualification-vm-provision-032.sh in a fresh guest.
+tools/qualification-vm.sh ssh "$work" 'cd guardian-qual && ./tools/qualification-vm-user-arm.sh'
+tools/qualification-vm.sh stop "$work"
+tools/qualification-vm.sh cleanup "$work"
+```
+
+## UPS output control
+
+Guardian has no live control of UPS output. Interrupting it affects every load on the
+protected outlets and needs one qualified native NUT controller.

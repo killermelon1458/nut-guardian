@@ -45,7 +45,7 @@ explained in the [finding matrix](AUDIT-REMEDIATION.md).
 Reproduced summaries and the unchanged-harness rerun output are in
 [evidence/](evidence/). The committed Rust log trims trailing whitespace.
 The exact rerun and the full daemon records are in the local development
-area under `.work/0.2.0-audit-raw/`. The original reports remain in [audit/](../audit/).
+area under `.work/0.2.0-audit-raw/`. The original reports remain in [audit/](../../audit).
 
 ## Obtuse deployment
 
@@ -63,11 +63,11 @@ checked binary and configuration restoration separately.
   earlier binary and healthy 0.1.0 service, then accepted the compatible
   0.2.0 unit on retry. The system-wide unit retains the bounding set.
 - Installation backup: `/home/obtuse/.local/state/nut-guardian-installer/backup.2LDlYJZl`.
-- Runtime directories and service paths follow [Operations](OPERATIONS.md).
+- Runtime directories and service paths follow [Operations](../OPERATIONS.md).
   The running binary matches the independently built x86_64 GNU release.
 - Live qualification found healthy OL telemetry, zero effective capabilities,
   a localhost outbound NUT connection, no Guardian listener and advancing
-  watchdog timestamps. See [Security](SECURITY.md) for the actual boundary.
+  watchdog timestamps. See [Security](../SECURITY.md) for the actual boundary.
 - Over 125 seconds and 26 readings, the daemon used **0.024% of one core** and **4,248 KiB peak RSS** (4,236 KiB median, 9 threads). All three post-upgrade records were healthy. The volatile and durable generations converged at 1.
 - NUT server and driver stayed active. The native monitor is masked and
   inactive. Shutdown authorization is absent. Production hooks, live
@@ -79,7 +79,7 @@ checked binary and configuration restoration separately.
 Rustup 1.85.1, rustfmt, Clippy and the cached dependencies were verified
 from `~/.rustup` and `~/.cargo`, using `rust-toolchain.toml`.
 The Cargo dependency lock is unchanged apart from the package version.
-The temporary Rustup copy was retained. See the [build guide](ARCHITECTURE.md)
+The temporary Rustup copy was retained. See the [build guide](../ARCHITECTURE.md)
 for offline and linker prerequisites.
 
 | Binary | Size in bytes | Tested |

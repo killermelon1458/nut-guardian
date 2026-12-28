@@ -2,7 +2,7 @@
 
 Original source revision `79aad648a4144eaf04ce7a4c7fce848ed856f24d`
 (implementation `ddbb77d`), deployed version 0.1.0. The complete original
-report, harnesses, fixtures and output are in [audit/](../audit/),
+report, harnesses, fixtures and output are in [audit/](../../audit),
 preserved by `8e30bc0`. Implementation, release and regression tests are
 in `a09bb0f` (0.2.0). Each matrix entry below maps to that implementation
 commit unless its disposition identifies future work. User-unit compatibility

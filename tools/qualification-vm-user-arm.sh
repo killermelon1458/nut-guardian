@@ -5,22 +5,23 @@ umask 077
 name=nut-guardian-qualification-031
 test "$(hostname)" = "$name"
 grep -Fxq "$name" /etc/guardian-vm-marker
-test "$(id -un)" = obtuse
+test "$(id -un)" = fixture
 cd -- "$(dirname -- "$0")/.."
 sudo -n true
-test ! -e "$HOME/.config/obtuse/env"
-test ! -e "$HOME/.config/agent-notify/config.json"
+test ! -e "$HOME/.config/guardian-fixture/email.env"
+test ! -e "$HOME/.config/guardian-fixture/pushover.json"
 test ! -e "$HOME/.config/nut-guardian/guardian.toml"
-install -d -m0700 "$HOME/.config/obtuse" "$HOME/.config/agent-notify" "$PWD/mock"
-printf '%s\n' '{"pushover":{"token":"fixture-token","user":"fixture-user"}}' > "$HOME/.config/agent-notify/config.json"
-cat > "$HOME/.config/obtuse/env" <<'ENV'
-export OBTUSE_SMTP_SERVER="example.invalid"
-export OBTUSE_SMTP_PORT=587
-export OBTUSE_EMAIL_USERNAME=fixture
-export OBTUSE_EMAIL_PASSWORD="fixture pass"
-export OBTUSE_EMAIL_ADDRESS="default@example.invalid"
+install -d -m0700 "$HOME/.config/guardian-fixture" "$PWD/mock"
+printf '%s\n' '{"pushover":{"token":"fixture-token","user":"fixture-user"}}' > "$HOME/.config/guardian-fixture/pushover.json"
+cat > "$HOME/.config/guardian-fixture/email.env" <<'ENV'
+export NUT_GUARDIAN_SMTP_SERVER="example.invalid"
+export NUT_GUARDIAN_SMTP_PORT=587
+export NUT_GUARDIAN_EMAIL_USERNAME=fixture
+export NUT_GUARDIAN_EMAIL_PASSWORD="fixture pass"
+export NUT_GUARDIAN_EMAIL_DEFAULT_RECIPIENT="default@example.invalid"
 export GUARDIAN_TEST_ADDRESS="owner@example.invalid"
-export NOTIFY_GUARDIAN_EMAIL_ADDRESS="$GUARDIAN_TEST_ADDRESS"
+export FIXTURE_EMAIL_ADDRESS="$GUARDIAN_TEST_ADDRESS"
+export UNRELATED_GUARDIAN_FIXTURE="projector-must-exclude-this"
 ENV
 python3 - <<'PY'
 from pathlib import Path
@@ -28,11 +29,11 @@ source = Path("tools/notify.py").read_text()
 marker = 'if __name__ == "__main__":'
 assert source.count(marker) == 1
 mock = '''
-def mock_deliver(channel, values, payload, recipient_env=None):
+def mock_deliver(channel, values, payload, recipient_env=None, **options):
     if channel == "email":
-        assert recipient_env == "NOTIFY_GUARDIAN_EMAIL_ADDRESS"
+        assert recipient_env == "FIXTURE_EMAIL_ADDRESS"
         assert values[recipient_env] == "owner@example.invalid"
-        assert values["OBTUSE_EMAIL_PASSWORD"] == "fixture pass"
+        assert values["NUT_GUARDIAN_EMAIL_PASSWORD"] == "fixture pass"
     else:
         assert tuple(values[key] for key in PUSH_KEYS) == ("fixture-token", "fixture-user")
     if Path(f"/run/nut-guardian-vm-{channel}-stall").exists():
@@ -60,7 +61,7 @@ sudo install -o root -g root -m0755 target/release/nut-guardian /usr/local/libex
 sudo install -m0644 mock/fake-nut.py /usr/local/libexec/nut-guardian/vm-fake-nut.py
 sudo tee /etc/systemd/system/nut-guardian-vm-fake-nut.service >/dev/null <<'UNIT'
 [Service]
-User=obtuse
+User=fixture
 ExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/vm-fake-nut.py
 Restart=on-failure
 NoNewPrivileges=yes
@@ -68,8 +69,9 @@ NoNewPrivileges=yes
 [Install]
 WantedBy=multi-user.target
 UNIT
-sudo install -m0644 deploy/broker/nut-guardian-broker-user-trial.socket deploy/broker/nut-guardian-broker-user-trial@.service /etc/systemd/system/
-sudo loginctl enable-linger obtuse
+deploy/render-user-broker.sh fixture "$PWD/mock/broker"
+sudo install -m0644 mock/broker/nut-guardian-broker-user-trial.socket mock/broker/nut-guardian-broker-user-trial@.service /etc/systemd/system/
+sudo loginctl enable-linger fixture
 sudo systemctl daemon-reload
 sudo systemctl enable --now nut-guardian-vm-fake-nut.service
 sudo systemctl start nut-guardian-broker-user-trial.socket
@@ -111,6 +113,10 @@ rmdir -- "$override"
 systemctl --user daemon-reload
 sudo systemctl stop nut-guardian-broker-user-trial.socket
 mkdir -p "$HOME/guardian-test-profiles"
-tools/obtuse-notification-profile.py config/obtuse.toml --enable pushover --enable email     --adapter "$PWD/mock/notify.py" > "$HOME/guardian-test-profiles/observation.toml"
-tools/obtuse-notification-profile.py config/obtuse.toml --armed-user --enable pushover --enable email     --adapter "$PWD/mock/notify.py" > "$HOME/guardian-test-profiles/armed.toml"
+render() {
+    tools/qualification-profile.py "$1" --adapter "$PWD/mock/notify.py" \
+        --pushover "$HOME/.config/guardian-fixture/pushover.json" --email-env "$HOME/.config/guardian-fixture/email.env"
+}
+render observation > "$HOME/guardian-test-profiles/observation.toml"
+render armed > "$HOME/guardian-test-profiles/armed.toml"
 deploy/install.sh --user --mode observation --profile "$HOME/guardian-test-profiles/observation.toml"

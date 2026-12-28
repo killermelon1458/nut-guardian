@@ -5,18 +5,27 @@ umask 077
 name=nut-guardian-qualification-031
 test "$(hostname)" = "$name"
 grep -Fxq "$name" /etc/guardian-vm-marker
-[[ $EUID -ne 0 && $(id -un) == obtuse ]]
+[[ $EUID -ne 0 && $(id -un) == fixture ]]
 cd -- "$(dirname -- "$0")/.."
 sudo -n true
 systemctl --version | head -1
 pkcheck --version || true
 test -x target/release/nut-guardian
 getent passwd nut-guardian || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin nut-guardian
-mkdir -p "$HOME/.config/agent-notify" "$HOME/.config/obtuse"
-test ! -e "$HOME/.config/agent-notify/config.json"
-test ! -e "$HOME/.config/obtuse/env"
-printf '%s\n' '{"pushover":{"token":"fictional","user":"fictional"}}' > "$HOME/.config/agent-notify/config.json"
-printf '%s\n' 'export OBTUSE_SMTP_SERVER="example.invalid"\nexport OBTUSE_SMTP_PORT="587"\nexport OBTUSE_EMAIL_USERNAME="fixture"\nexport OBTUSE_EMAIL_PASSWORD="synthetic"\nexport NOTIFY_GUARDIAN_EMAIL_ADDRESS="fixture@example.invalid"\nexport UNRELATED_GUARDIAN_FIXTURE="projector-must-exclude-this"' > "$HOME/.config/obtuse/env"
+mkdir -p "$HOME/.config/guardian-fixture"
+test ! -e "$HOME/.config/guardian-fixture/pushover.json"
+test ! -e "$HOME/.config/guardian-fixture/email.env"
+printf '%s\n' '{"pushover":{"token":"fictional","user":"fictional"}}' > "$HOME/.config/guardian-fixture/pushover.json"
+cat > "$HOME/.config/guardian-fixture/email.env" <<'ENV'
+export NUT_GUARDIAN_SMTP_SERVER="example.invalid"
+export NUT_GUARDIAN_SMTP_PORT=587
+export NUT_GUARDIAN_EMAIL_USERNAME=fixture
+export NUT_GUARDIAN_EMAIL_PASSWORD="fixture pass"
+export NUT_GUARDIAN_EMAIL_DEFAULT_RECIPIENT="default@example.invalid"
+export GUARDIAN_TEST_ADDRESS="owner@example.invalid"
+export FIXTURE_EMAIL_ADDRESS="$GUARDIAN_TEST_ADDRESS"
+export UNRELATED_GUARDIAN_FIXTURE="projector-must-exclude-this"
+ENV
 sudo install -d -m 0755 /usr/local/libexec/nut-guardian /usr/local/lib/python3.12/dist-packages
 sudo install -m 0755 target/release/nut-guardian tools/notify.py tools/notify_socket.py /usr/local/libexec/nut-guardian/
 printf '%s\n' 'class EmailSender: pass' | sudo tee /usr/local/lib/python3.12/dist-packages/python_email_notify.py >/dev/null
@@ -29,14 +38,14 @@ from socketserver import StreamRequestHandler, ThreadingTCPServer
 class Handler(StreamRequestHandler):
     def handle(self):
         for line in self.rfile:
-            if line != b"LIST VAR apc550\n":
+            if line != b"LIST VAR testups\n":
                 raise RuntimeError("read-only VM fixture received a NUT control request")
             try:
                 status = Path("/run/nut-guardian-vm-power").read_text().strip()
             except FileNotFoundError:
                 status = "OL"
             assert status in ("OL", "OL OVER", "OL RB", "OB", "OB LB")
-            self.wfile.write(f'BEGIN LIST VAR apc550\nVAR apc550 ups.status "{status}"\nVAR apc550 battery.charge "90"\nEND LIST VAR apc550\n'.encode())
+            self.wfile.write(f'BEGIN LIST VAR testups\nVAR testups ups.status "{status}"\nVAR testups battery.charge "90"\nEND LIST VAR testups\n'.encode())
 
 def private_service_fixture():
     with socket() as peer:
@@ -54,7 +63,7 @@ PY
 sudo chmod 0644 /usr/local/libexec/nut-guardian/vm-fake-nut.py
 sudo tee /etc/systemd/system/nut-guardian-vm-fake-nut.service >/dev/null <<'UNIT'
 [Service]
-User=obtuse
+User=fixture
 ExecStart=/usr/bin/python3 /usr/local/libexec/nut-guardian/vm-fake-nut.py
 NoNewPrivileges=yes
 Restart=on-failure
@@ -74,11 +83,11 @@ channel, loader, credential_file = sys.argv[1:4]
 assert channel in ("email", "pushover") and Path(credential_file).is_file()
 assert loader == "--credential-bundle"
 assert os.getuid() >= 61184 and set(os.getgroups()).issubset({os.getgid()})
-assert not os.access("/home/obtuse/.config/obtuse/env", os.R_OK)
+assert not os.access("/home/fixture/.config/guardian-fixture/email.env", os.R_OK)
 settings = json.loads(Path(credential_file).read_text())
-keys = ({"NOTIFY_PUSHOVER_APP_TOKEN", "NOTIFY_PUSHOVER_MALACHI_USER_KEY"}
-        if channel == "pushover" else {"OBTUSE_SMTP_SERVER", "OBTUSE_SMTP_PORT",
-            "OBTUSE_EMAIL_USERNAME", "OBTUSE_EMAIL_PASSWORD", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"})
+keys = ({"NUT_GUARDIAN_PUSHOVER_APP_TOKEN", "NUT_GUARDIAN_PUSHOVER_USER_KEY"}
+        if channel == "pushover" else {"NUT_GUARDIAN_SMTP_SERVER", "NUT_GUARDIAN_SMTP_PORT",
+            "NUT_GUARDIAN_EMAIL_USERNAME", "NUT_GUARDIAN_EMAIL_PASSWORD", "NUT_GUARDIAN_EMAIL_RECIPIENT"})
 assert set(settings)==keys
 try:
     socket.create_connection(("127.0.0.1",2375), timeout=1)
@@ -93,7 +102,7 @@ except (FileNotFoundError, PermissionError):
 else:
     raise AssertionError("poweroff broker visible")
 message = json.load(sys.stdin)
-assert message["version"] == 1 and message["host"] == "obtuse" and message["message"]
+assert message["version"] == 1 and message["host"] == "fixture" and message["message"]
 if Path(f"/run/nut-guardian-vm-{channel}-stall").exists():
     time.sleep(30)
 if Path(f"/run/nut-guardian-vm-{channel}-fail").exists():
@@ -123,24 +132,20 @@ sudo install -m0644 deploy/broker/nut-guardian-broker.socket deploy/broker/nut-g
 sudo systemctl daemon-reload
 sudo systemctl enable --now nut-guardian-broker.socket
 printf '%s\n' "$PWD" > "$HOME/.guardian-qualification-repo"
-./deploy/delegate-notification-credentials.sh
-sudo loginctl enable-linger obtuse
+./deploy/delegate-notification-credentials.sh --pushover-credentials "$HOME/.config/guardian-fixture/pushover.json" \
+    --email-env "$HOME/.config/guardian-fixture/email.env" --recipient-env FIXTURE_EMAIL_ADDRESS
+sudo loginctl enable-linger fixture
 export XDG_RUNTIME_DIR="/run/user/$UID"
 for i in $(seq 1 15); do [[ -S $XDG_RUNTIME_DIR/bus ]] && break; sleep 1; done
 python3 -c 'import socket; socket.create_connection(("127.0.0.1",2375),timeout=2).close(); print("Private-network fixture accessible outside notifier")'
 scratch="$HOME/guardian-test-profiles"
 mkdir -p "$scratch"
-cp config/obtuse.toml "$scratch/user.toml"
+cp tests/fixtures/policy.toml "$scratch/user.toml"
 ./deploy/install.sh --user --mode observation --profile "$scratch/user.toml"
-tools/obtuse-notification-profile.py config/obtuse.toml --enable pushover --enable email > "$scratch/observation.toml"
-sed -E 's/^mode = "dry_run"$/mode = "host_shutdown"/; s/^arm = false$/arm = true/; s/^host_shutdown = "simulated"$/host_shutdown = "live"/; s/, "pushover_simulated_shutdown", "email_simulated_shutdown"//g' "$scratch/observation.toml" > "$scratch/system.toml"
-cat >> "$scratch/system.toml" <<'TOML'
-
-[lifecycle_notifications]
-startup = ["pushover_utility_restored", "email_utility_restored"]
-previous_commitment = ["pushover_protection_failure", "email_protection_failure"]
-preparation = ["pushover_protection_failure", "email_protection_failure"]
-commitment = ["pushover_protection_failure", "email_protection_failure"]
-protection_restored = ["pushover_protection_failure", "email_protection_failure"]
-TOML
+render() {
+    tools/qualification-profile.py "$1" --adapter "/usr/local/libexec/nut-guardian/notify.py" \
+        --pushover "$HOME/.config/guardian-fixture/pushover.json" --email-env "$HOME/.config/guardian-fixture/email.env"
+}
+render observation > "$scratch/observation.toml"
+render armed > "$scratch/system.toml"
 printf '%s\n' "User baseline, both mock endpoint sockets and broker ready for migrations."

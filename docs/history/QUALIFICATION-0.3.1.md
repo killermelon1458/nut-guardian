@@ -72,7 +72,7 @@ Over 125 seconds, 0.3.1 averaged **0.024% of one core**, peaked at
 
 ## Disposable VM and next activation gates
 
-See [VM evidence and reproduction](VM-QUALIFICATION-0.3.1.md).
+See [VM evidence and reproduction](https://github.com/killermelon1458/nut-guardian/blob/923e2b6162f421ec6f11b8d88e5401682b5734b5/docs/VM-QUALIFICATION-0.3.1.md).
 The VM used a clean Ubuntu Noble appliance at the same systemd 255.4
 build and Polkit 124 as Obtuse. The broker itself authenticates with Linux
 peer credentials and MainPID, with no custom Polkit policy. The VM had no

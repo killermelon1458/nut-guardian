@@ -1,7 +1,7 @@
-# Initial qualification policy. This profile performs no live protective writes.
+# Synthetic test profile. Values are arbitrary and describe no deployed host.
 server = "127.0.0.1:3493"
-ups = "apc550"
-host = "obtuse"
+ups = "testups"
+host = "fixture"
 poll_ms = 2000
 timeout_ms = 400
 retries = 1

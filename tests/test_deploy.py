@@ -1,9 +1,11 @@
 """Isolated installer, monitor and adapter integration tests."""
 import importlib.util
+import grp
 import io
 import json
 import os
 from pathlib import Path
+import pwd
 import socket
 import socketserver
 import sys
@@ -23,13 +25,13 @@ BINARY = Path(os.environ.get("NUT_GUARDIAN_TEST_BINARY", ROOT / "target/release/
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         while request := self.rfile.readline():
-            if request != b"LIST VAR apc550\n":
+            if request != b"LIST VAR testups\n":
                 self.server.invalid_commands.append(request)
                 return
             status = self.server.power
-            self.wfile.write(f'BEGIN LIST VAR apc550\nVAR apc550 ups.status "{status}"\n'
-                             'VAR apc550 battery.charge "90"\nVAR apc550 ups.load "7"\n'
-                             'END LIST VAR apc550\n'.encode())
+            self.wfile.write(f'BEGIN LIST VAR testups\nVAR testups ups.status "{status}"\n'
+                             'VAR testups battery.charge "90"\nVAR testups ups.load "7"\n'
+                             'END LIST VAR testups\n'.encode())
 
 
 class Integration(unittest.TestCase):
@@ -46,7 +48,7 @@ class Integration(unittest.TestCase):
         thread.start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        self.profile.write_text((ROOT / "config/obtuse.toml").read_text().replace(
+        self.profile.write_text((ROOT / "tests/fixtures/policy.toml").read_text().replace(
             "127.0.0.1:3493", f"127.0.0.1:{self.server.server_address[1]}").replace(
                 "poll_ms = 2000", "poll_ms = 100").replace(
                 "normal_secs = 60", "normal_secs = 0").replace(
@@ -221,7 +223,10 @@ class Integration(unittest.TestCase):
             '\n[capabilities]\nhost_shutdown = "live"\nnotifications = "live"\n' +
             '\n[actions.mock_notice]\nkind = "notify"\nretries = 0\n' +
             f'command = {{argv = ["/usr/bin/touch","{alarm}"], timeout_ms = 500}}\n')
-        self.start_daemon()
+        # The host running the tests may itself have a live broker.
+        shim = self.directory / "broker.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", shim, ROOT / "tests/broker_isolation.c", "-ldl"], check=True)
+        self.start_daemon(dict(os.environ, LD_PRELOAD=str(shim)))
         self.server.power = "OB LB"
         status=self.wait_status(lambda state: state["protection"]["host_shutdown_unavailable"]
             and state["state"]["committed"] and alarm.exists())
@@ -357,23 +362,38 @@ print(json.dumps({'version':1,'outcome':'changed'}),flush=True)
         backups = list((home / ".local/state/nut-guardian-installer").glob("backup.*/state.json"))
         self.assertTrue(any(path.read_text() == '{"legacy":"state copy fixture"}' for path in backups))
         self.assertTrue(operator_config.read_text().endswith("# kept\n"))
+        # An external profile replaces the installed one only on explicit request.
+        (home / "fail").unlink()
+        status = json.dumps({"communication_healthy": True, "boot_ms": 0, "mode": "dry_run",
+                             "profile_fallback": False, "power": "online", "phase": "normal",
+                             "state": {"committed": False, "uncertain_start": False}})
+        (runtime / "nut-guardian/status.json").write_text(status)
+        external = self.directory / "external-host.toml"
+        external.write_text(self.profile.read_text().replace('host = "fixture"', 'host = "another-host"'))
+        args[-1] = external
+        result = subprocess.run(args, capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Keeping the installed profile", result.stdout)
+        self.assertNotIn("another-host", operator_config.read_text())
+        (runtime / "nut-guardian/status.json").write_text(status)
+        result = subprocess.run([*args, "--replace-profile"], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(operator_config.read_bytes(), external.read_bytes())
+        # A profile that fails validation never reaches the installed path.
+        external.write_text(external.read_text().replace("[shutdown]", "[shutdown]\nunknown_field = 1"))
+        (runtime / "nut-guardian/status.json").write_text(status)
+        before = operator_config.read_bytes()
+        result = subprocess.run([*args, "--replace-profile"], capture_output=True, text=True, env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(operator_config.read_bytes(), before)
 
 
 class Adapters(unittest.TestCase):
-    def test_obtuse_pushover_actions(self):
+    def test_profile_actions_select_pushover_sound_and_priority(self):
         spec = importlib.util.spec_from_file_location("notify", ROOT / "tools/notify.py")
         adapter = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(adapter)
-        generator = ROOT / "tools/obtuse-notification-profile.py"
-        baseline = ROOT / "config/obtuse.toml"
-        profiles = []
-        for extra in ([], ["--armed-user"]):
-            rendered = subprocess.check_output(
-                [sys.executable, generator, baseline, "--enable", "email", "--enable", "pushover", *extra],
-                text=True)
-            profiles.append(tomllib.loads(rendered))
-            if extra:
-                self.assertEqual(rendered, (ROOT / "config/obtuse-armed-user.toml").read_text())
+        actions = tomllib.loads((ROOT / "tests/fixtures/armed-user.toml").read_text())["actions"]
 
         def send(action, rule, severity="critical", phase=None, fail=False):
             payload = {"version": 1, "host": "fixture", "message": "fixture",
@@ -396,40 +416,77 @@ class Adapters(unittest.TestCase):
                 self.assertFalse(fields.keys() & {"retry", "expire", "callback"})
                 return fields
 
-        for profile in profiles:
-            actions = profile["actions"]
-            for name, action in actions.items():
-                if name.startswith("email_"):
-                    self.assertFalse({"--priority", "--sound"} & set(action["command"]["argv"]))
-                if not name.startswith("pushover_"):
-                    continue
-                event = name.removeprefix("pushover_")
-                rule = {"utility_restored": "utility_lost", "communication_restored": "communication_failed",
-                        "previous_commitment": "lifecycle:startup_after_commitment",
-                        "protection_failure": "host_shutdown_unavailable"}.get(event, event)
-                severity = "warning" if event.startswith("utility_") else "critical"
-                fields = send(action, rule, severity)
-                if event in {"utility_lost", "battery_replacement", "communication_lost", "recovery_lockout"}:
-                    self.assertEqual(fields["sound"], ["warning"])
-                elif event in {"low_battery", "overload", "simulated_shutdown", "commitment", "protection_failure"}:
-                    self.assertEqual(fields["sound"], ["emergency"])
-                else:
-                    self.assertNotIn("sound", fields)
-                self.assertEqual(fields["priority"], ["1" if "sound" in fields else "0"])
-                self.assertEqual(action["retries"], 0)
-            failure = actions["pushover_protection_failure"]
-            for rule in ("email_unavailable", "pushover_unavailable", "notifications_unavailable"):
-                self.assertEqual(send(failure, rule)["sound"], ["warning"])
-            for rule in ("safety_state_uncertain", "shutdown_terminal_failure:low_battery:series-1",
-                         "shutdown_progress_unconfirmed:low_battery:series-1"):
-                self.assertEqual(send(failure, rule)["sound"], ["emergency"])
-        simulated = profiles[0]["actions"]["pushover_simulated_shutdown"]
+        for name, action in actions.items():
+            if name.startswith("email_"):
+                self.assertFalse({"--priority", "--sound"} & set(action["command"]["argv"]))
+            if not name.startswith("pushover_"):
+                continue
+            event = name.removeprefix("pushover_")
+            rule = {"utility_restored": "utility_lost", "communication_restored": "communication_failed",
+                    "previous_commitment": "lifecycle:startup_after_commitment",
+                    "protection_failure": "host_shutdown_unavailable"}.get(event, event)
+            severity = "warning" if event.startswith("utility_") else "critical"
+            fields = send(action, rule, severity)
+            if event in {"utility_lost", "battery_replacement", "communication_lost", "recovery_lockout"}:
+                self.assertEqual(fields["sound"], ["warning"])
+            elif event in {"low_battery", "overload", "commitment", "protection_failure"}:
+                self.assertEqual(fields["sound"], ["emergency"])
+            else:
+                self.assertNotIn("sound", fields)
+            self.assertEqual(fields["priority"], ["1" if "sound" in fields else "0"])
+            self.assertEqual(action["retries"], 0)
+        failure = actions["pushover_protection_failure"]
+        for rule in ("email_unavailable", "pushover_unavailable", "notifications_unavailable"):
+            self.assertEqual(send(failure, rule)["sound"], ["warning"])
+        for rule in ("safety_state_uncertain", "shutdown_terminal_failure:low_battery:series-1",
+                     "shutdown_progress_unconfirmed:low_battery:series-1"):
+            self.assertEqual(send(failure, rule)["sound"], ["emergency"])
+        simulated = json.loads(json.dumps(actions["pushover_commitment"]))
+        simulated["command"]["argv"].append("--simulated-decision")
         send(simulated, "low_battery", fail=True)
         for phase, label in (("shutdown_committed", "Simulated shutdown committed."),
                              ("abnormal", "Commitment has not been confirmed.")):
             message = send(simulated, "low_battery", phase=phase)["message"][0]
             self.assertIn(label, message)
             self.assertIn("No actual host shutdown requested.", message)
+
+    def test_user_broker_units_render_for_any_unprivileged_operator(self):
+        render = ROOT / "deploy/render-user-broker.sh"
+        account = pwd.getpwuid(os.getuid())
+        with tempfile.TemporaryDirectory() as name:
+            subprocess.run([render, account.pw_name, name], check=True, capture_output=True)
+            units = {path.name: path.read_text() for path in Path(name).iterdir()}
+            self.assertEqual(len(units), 4)
+            for text in units.values():
+                self.assertNotIn("@OPERATOR", text)
+            self.assertIn(f"broker-serve user-host {account.pw_name}\n", units["nut-guardian-broker-user@.service"])
+            self.assertIn(f"broker-serve user-trial {account.pw_name}\n",
+                          units["nut-guardian-broker-user-trial@.service"])
+            self.assertIn(f"SocketGroup={grp.getgrgid(account.pw_gid).gr_name}\n",
+                          units["nut-guardian-broker-user.socket"])
+        for rejected in ("root", "nut-guardian", "bad name", "-x", "no-such-guardian-user"):
+            with tempfile.TemporaryDirectory() as name:
+                result = subprocess.run([render, rejected, Path(name) / "out"], capture_output=True)
+                self.assertNotEqual(result.returncode, 0, rejected)
+                self.assertFalse((Path(name) / "out").exists())
+
+    def test_qualification_profiles_render_and_validate(self):
+        with tempfile.TemporaryDirectory() as name:
+            for kind, mode, live in (("observation", "dry_run", "simulated"), ("armed", "host_shutdown", "live")):
+                text = subprocess.check_output(
+                    [ROOT / "tools/qualification-profile.py", kind, "--adapter", "/usr/bin/true",
+                     "--pushover", "/a/pushover.json", "--email-env", "/a/email.env"], text=True)
+                self.assertNotIn("/opt/fixture/notify.py", text)
+                path = Path(name) / f"{kind}.toml"
+                path.write_text(text)
+                subprocess.run([BINARY, "--config", path, "validate"], check=True, capture_output=True)
+                profile = tomllib.loads(text)
+                self.assertEqual((profile["mode"], profile["capabilities"]["host_shutdown"]), (mode, live))
+
+    def test_shipped_examples_are_valid_unarmed_profiles(self):
+        for path in sorted((ROOT / "config").glob("*.toml")):
+            with self.subTest(path=path.name):
+                subprocess.run([BINARY, "--config", path, "validate", "--initial"], check=True, capture_output=True)
 
     def test_trial_uses_a_separate_fixed_socket_and_no_poweroff_executable(self):
         trial = (ROOT / "deploy/broker/nut-guardian-broker-trial@.service").read_text()

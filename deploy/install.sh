@@ -34,7 +34,6 @@ case "$mode" in
     observation) validation=--observation ;;
     host_shutdown)
         if [[ $scope == user ]]; then
-            [[ $(id -un) == obtuse ]] || { echo "The user host broker is scoped to Obtuse." >&2; exit 1; }
             [[ -f $user_host_binary && ! -L $user_host_binary ]] &&
                 cmp -s "$binary" "$user_host_binary" ||
                 { echo "Install the reviewed release as the root-owned broker binary before activating user host mode." >&2; exit 1; }
@@ -97,7 +96,7 @@ declare -a targets=("$installed_binary" "$installed_unit")
 declare -a inputs=(binary unit) modes=(0755 0644)
 # Install optional adapters and operational references with the same ownership,
 # backups and rollback as the executable. These adapters are inactive by default.
-assets=(tools/notify.py tools/notify_socket.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/LOAD-INVESTIGATION.md docs/OWNER-QUALIFICATION.md docs/OBTUSE-NOTIFICATIONS.md docs/OBTUSE-USER-SHUTDOWN.md docs/VM-QUALIFICATION-0.3.1.md docs/PHYSICAL-QUALIFICATION-0.3.2.md)
+assets=(tools/notify.py tools/notify_socket.py tools/correlate.py tools/measure.py hooks/demo.sh README.md docs/CONFIGURATION.md docs/SECURITY.md docs/ARCHITECTURE.md docs/OPERATIONS.md docs/SHUTDOWN.md docs/RECOVERY.md docs/BEEPER.md docs/NOTIFICATIONS.md docs/USER-SHUTDOWN.md docs/QUALIFICATION.md)
 "${root[@]}" install -d -m 0755 "$binary_dir/docs"
 for input in "${assets[@]}"; do
     basename=${input##*/}
@@ -146,6 +145,7 @@ sys.exit(0 if s["power"] == "online" and s["communication_healthy"]
     fi
 elif "${root[@]}" test -e "$config"; then
     selected="$config"
+    echo "Keeping the installed profile $config. Use --replace-profile to change it."
 fi
 # The currently effective profile and all privileged prerequisites are checked
 # under the final identity before replacing the installed executable or unit.

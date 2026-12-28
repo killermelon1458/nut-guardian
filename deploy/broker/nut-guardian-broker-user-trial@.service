@@ -1,10 +1,10 @@
 [Unit]
-Description=NUT Guardian Obtuse user narrowly authorized trial request
+Description=NUT Guardian user-service narrowly authorized trial request
 
 [Service]
 Type=exec
 User=root
-ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-serve user-trial
+ExecStart=/usr/local/libexec/nut-guardian/nut-guardian broker-serve user-trial @OPERATOR@
 StandardInput=socket
 RuntimeMaxSec=4s
 TimeoutStopSec=1s

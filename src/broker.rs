@@ -24,7 +24,6 @@ const HOST: &str = "/run/nut-guardian-broker/poweroff.sock";
 const TRIAL: &str = "/run/nut-guardian-broker/trial.sock";
 const USER_HOST: &str = "/run/nut-guardian-broker/user-poweroff.sock";
 const USER_TRIAL: &str = "/run/nut-guardian-broker/user-trial.sock";
-const OPERATOR: &str = "obtuse";
 const INSTALLED_EXECUTABLE: &str = "/usr/local/libexec/nut-guardian/nut-guardian";
 const USER_TRIAL_UNIT: &str = "nut-guardian-user-broker-trial-client.service";
 
@@ -72,9 +71,25 @@ pub fn dedicated_uid() -> Option<u32> {
     named_uid("nut-guardian")
 }
 
-pub fn operator_identity() -> bool {
+/// Client-side endpoint selection only. The root-owned broker unit names the
+/// one account it accepts, and the broker enforces that independently.
+pub fn user_service_identity() -> bool {
     let uid = geteuid().as_raw();
-    uid != 0 && named_uid(OPERATOR) == Some(uid)
+    uid != 0 && dedicated_uid() != Some(uid)
+}
+
+/// Resolve the operator account given by the root-owned broker unit.
+fn operator_uid(name: &str) -> Option<u32> {
+    let mut bytes = name.bytes();
+    let valid = name.len() <= 32
+        && bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'));
+    if !valid {
+        return None;
+    }
+    named_uid(name).filter(|uid| *uid != 0 && dedicated_uid() != Some(*uid))
 }
 
 fn endpoint(trial: bool) -> Option<&'static Path> {
@@ -85,7 +100,7 @@ fn endpoint(trial: bool) -> Option<&'static Path> {
         } else {
             HOST
         }
-    } else if operator_identity() {
+    } else if user_service_identity() {
         if trial {
             USER_TRIAL
         } else {
@@ -233,10 +248,10 @@ fn expected_user_cgroup(uid: u32, unit: &str) -> String {
     format!("0::/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}")
 }
 
-fn named_main_pid(unit: &str, operator: bool) -> Option<i32> {
+fn named_main_pid(unit: &str, operator: Option<&str>) -> Option<i32> {
     let mut command = Command::new("/usr/bin/systemctl");
-    if operator {
-        command.args(["--user", "--machine", "obtuse@.host"]);
+    if let Some(name) = operator {
+        command.args(["--user", "--machine", &format!("{name}@.host")]);
     } else {
         command.arg("--system");
     }
@@ -265,8 +280,8 @@ fn process_still_running(pidfd: &OwnedFd) -> bool {
     unsafe { libc::poll(&mut state, 1, 0) == 0 }
 }
 
-fn verify_user_process(credentials: libc::ucred, unit: &str) -> Option<OwnedFd> {
-    if credentials.uid == 0 || named_uid(OPERATOR) != Some(credentials.uid) {
+fn verify_user_process(credentials: libc::ucred, unit: &str, operator: &str) -> Option<OwnedFd> {
+    if credentials.uid == 0 || operator_uid(operator) != Some(credentials.uid) {
         return None;
     }
     // Pin the peer process while checking procfs and the user manager.
@@ -288,7 +303,7 @@ fn verify_user_process(credentials: libc::ucred, unit: &str) -> Option<OwnedFd> 
     if executable.dev() != expected.dev() || executable.ino() != expected.ino() {
         return None;
     }
-    let main_pid = named_main_pid(unit, true);
+    let main_pid = named_main_pid(unit, Some(operator));
     if main_pid != Some(credentials.pid) || !process_still_running(&pidfd) {
         return None;
     }
@@ -297,11 +312,15 @@ fn verify_user_process(credentials: libc::ucred, unit: &str) -> Option<OwnedFd> 
 
 // systemd Accept=yes passes the accepted stream as standard input. This
 // process invokes only a constant PID 1 transaction and runs no external hooks.
-pub fn serve(trial: bool, operator: bool) -> Result<(), String> {
+// An operator selects the user-service role and comes from the root-owned unit.
+pub fn serve(trial: bool, operator: Option<&str>) -> Result<(), String> {
     if !geteuid().is_root() {
         return Err("broker server must be socket-activated as root".into());
     }
-    let unit = match (operator, trial) {
+    if operator.is_some_and(|name| operator_uid(name).is_none()) {
+        return Err("broker unit must name an existing unprivileged operator account".into());
+    }
+    let unit = match (operator.is_some(), trial) {
         (true, true) => USER_TRIAL_UNIT,
         (false, true) => "nut-guardian-broker-trial-client.service",
         (_, false) => "nut-guardian.service",
@@ -314,13 +333,11 @@ pub fn serve(trial: bool, operator: bool) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     io.set_write_timeout(Some(Duration::from_secs(1)))
         .map_err(|error| error.to_string())?;
-    let user_process = operator
-        .then(|| verify_user_process(credentials, unit))
-        .flatten();
-    let authorized = if operator {
+    let user_process = operator.and_then(|name| verify_user_process(credentials, unit, name));
+    let authorized = if operator.is_some() {
         user_process.is_some()
     } else {
-        principal_matches(credentials, dedicated_uid(), named_main_pid(unit, false))
+        principal_matches(credentials, dedicated_uid(), named_main_pid(unit, None))
     };
     let result = if authorized {
         let mut request = [0; 2];
@@ -349,6 +366,24 @@ pub fn serve(trial: bool, operator: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn operator_account_must_be_named_unprivileged_and_well_formed() {
+        for name in [
+            "",
+            "root",
+            "-x",
+            "a b",
+            "a@.host",
+            "Upper",
+            "no-such-guardian-user",
+        ] {
+            assert_eq!(operator_uid(name), None, "{name}");
+        }
+        let account = User::from_uid(geteuid()).unwrap().unwrap();
+        if !geteuid().is_root() {
+            assert_eq!(operator_uid(&account.name), Some(account.uid.as_raw()));
+        }
+    }
     #[test]
     fn only_named_accounts_main_process_is_authorized() {
         let credential = |uid, pid| libc::ucred { uid, pid, gid: 100 };

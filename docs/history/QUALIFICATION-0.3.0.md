@@ -113,7 +113,7 @@ poweroff separately on a VM using a fake UPS. Physical host reboot, live
 production hooks, alarm control and physical ARMv6 require their own
 approved trials. NUT-managed output interruption and unattended restoration
 still need a native controller design plus an approved electrical test plan.
-See [exact owner procedures](OWNER-QUALIFICATION.md).
+See [exact owner procedures](https://github.com/killermelon1458/nut-guardian/blob/923e2b6162f421ec6f11b8d88e5401682b5734b5/docs/OWNER-QUALIFICATION.md).
 
 | Readiness gate | Assessment | Prerequisite |
 | --- | --- | --- |

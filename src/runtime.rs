@@ -1169,7 +1169,8 @@ mod tests {
 
     #[test]
     fn notification_outbox_preserves_pending_and_does_not_resubmit_in_flight() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         config.actions.insert(
             "page".into(),
             crate::config::Action::Notify {
@@ -1220,7 +1221,8 @@ mod tests {
 
     #[test]
     fn saturated_provider_outbox_does_not_evict_other_provider() {
-        let mut config: Config = toml::from_str(include_str!("../config/obtuse.toml")).unwrap();
+        let mut config: Config =
+            toml::from_str(include_str!("../tests/fixtures/policy.toml")).unwrap();
         for channel in ["email", "pushover"] {
             config.actions.insert(
                 channel.into(),

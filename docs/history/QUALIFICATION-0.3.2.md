@@ -28,7 +28,7 @@ and inspect their result. A-11 is addressed by assigning reserved
 policy budgets from internal event sources instead of wildcard user
 rule IDs.
 
-See [ten owner procedures](PHYSICAL-QUALIFICATION-0.3.2.md) for sequence,
+See [ten owner procedures](https://github.com/killermelon1458/nut-guardian/blob/923e2b6162f421ec6f11b8d88e5401682b5734b5/docs/PHYSICAL-QUALIFICATION-0.3.2.md) for sequence,
 read-only checks and distinct approvals. The selected manual strategy
 does not depend on automated UPS output restoration or smart-switch code
 in Guardian.
@@ -49,7 +49,7 @@ covered by the current explicit containment tests.
 
 Use the guarded `tools/qualification-vm.sh` boot, ssh, stop and cleanup
 commands and the Noble image procedure in
-[the previous VM guide](VM-QUALIFICATION-0.3.1.md). Transfer only a public
+[the previous VM guide](https://github.com/killermelon1458/nut-guardian/blob/923e2b6162f421ec6f11b8d88e5401682b5734b5/docs/VM-QUALIFICATION-0.3.1.md). Transfer only a public
 archive and the compiled artifact into the isolated guest. Run
 `tools/qualification-vm-provision-032.sh` there to install synthetic
 fixtures, the limited provider sockets, the harmless broker trial and
@@ -133,10 +133,10 @@ projection must be repeated after reboot until an owner-approved
 boot-time provisioning workflow is installed and qualified.
 
 For recreation, follow the exact off-root Noble image and transfer
-commands in the [VM guide](VM-QUALIFICATION-0.3.1.md). Substitute
+commands in the [VM guide](https://github.com/killermelon1458/nut-guardian/blob/923e2b6162f421ec6f11b8d88e5401682b5734b5/docs/VM-QUALIFICATION-0.3.1.md). Substitute
 `./tools/qualification-vm-provision-032.sh` for the final provisioning
 command. Use the resulting guest profile for the migration commands in
-[procedure 7](PHYSICAL-QUALIFICATION-0.3.2.md#7-user-to-system-migration-and-rollback).
+[procedure 7](https://github.com/killermelon1458/nut-guardian/blob/923e2b6162f421ec6f11b8d88e5401682b5734b5/docs/PHYSICAL-QUALIFICATION-0.3.2.md#7-user-to-system-migration-and-rollback).
 Test a target startup failure with a guest-only `ExecStart=/bin/false`
 override before the working forward and reverse migrations. Use the
 guarded cleanup command from the same guide. Keep the serial log outside

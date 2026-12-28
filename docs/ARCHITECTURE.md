@@ -87,14 +87,14 @@ cargo build --locked --offline --release --target aarch64-unknown-linux-musl
 readelf -h -A target/arm-unknown-linux-musleabihf/release/nut-guardian
 ```
 
-Obtuse uses permanent user-local `~/.rustup` and `~/.cargo`. An offline
+An offline
 build needs the pinned compiler, target standard libraries, cached registry
 entries and crate sources, and the C/linker tools on the build machine.
 Cargo.lock retains the dependency versions. A fresh host without the
 Rustup and Cargo caches needs network access or separately supplied artifacts.
 No Python is required for the executable.
 
-Choose the native GNU build for Obtuse. Static musl artifacts avoid target
+Prefer the native GNU build on the build host. Static musl artifacts avoid target
 glibc version constraints. The `arm` hard-float target uses ARMv6 and is the
 candidate for original Pi 1 and original Pi Zero. An ARMv7 target would be
 incompatible. For a GNU ARM build, select an ARMv6-compatible hard-float

@@ -1,11 +1,11 @@
 [Unit]
-Description=NUT Guardian Obtuse user trial authorization socket
+Description=NUT Guardian user-service trial authorization socket
 
 [Socket]
 ListenStream=/run/nut-guardian-broker/user-trial.sock
 Accept=yes
 SocketUser=root
-SocketGroup=obtuse
+SocketGroup=@OPERATOR_GROUP@
 SocketMode=0660
 DirectoryMode=0755
 MaxConnections=4

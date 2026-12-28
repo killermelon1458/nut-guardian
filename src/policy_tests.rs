@@ -4,7 +4,7 @@ use crate::policy::{
     Clock, Decision, EffectKind, Engine, Outcome, Ownership, Phase, Receipt, State,
 };
 
-const PROFILE: &str = include_str!("../config/obtuse.toml");
+const PROFILE: &str = include_str!("../tests/fixtures/policy.toml");
 
 fn profile() -> Config {
     let config: Config = toml::from_str(PROFILE).unwrap();
@@ -486,7 +486,7 @@ fn alarm_result(engine: &mut Engine<'_>, decision: Decision, request: Beeper, ou
 #[test]
 fn boot_enables_then_temporary_mute_releases_to_firmware() {
     let mut config: Config =
-        toml::from_str(include_str!("../config/obtuse-armed-user.toml")).unwrap();
+        toml::from_str(include_str!("../tests/fixtures/armed-user.toml")).unwrap();
     config.alarm.enabled = true;
     config.alarm.enable_on_startup = true;
     let mut engine = Engine::new(&config, State::new("boot-2".into()));
@@ -510,7 +510,8 @@ fn boot_enables_then_temporary_mute_releases_to_firmware() {
 
 #[test]
 fn beeper_intents_deduplicate_retry_and_restore_critical_warnings() {
-    let mut config: Config = toml::from_str(include_str!("../config/relic.toml")).unwrap();
+    let mut config: Config =
+        toml::from_str(include_str!("../config/example-monitoring-only.toml")).unwrap();
     config.alarm.enabled = true;
     config.alarm.backoff_secs = 2;
     config.alarm.reconcile_secs = 1;
@@ -584,7 +585,8 @@ fn dry_run_shutdown_uses_no_host_or_nut_helper() {
 
 #[test]
 fn verified_mute_is_reconciled_after_device_communication_recovers() {
-    let mut config: Config = toml::from_str(include_str!("../config/relic.toml")).unwrap();
+    let mut config: Config =
+        toml::from_str(include_str!("../config/example-monitoring-only.toml")).unwrap();
     config.alarm.enabled = true;
     config.alarm.backoff_secs = 1;
     config.alarm.reconcile_secs = 1;
@@ -1137,4 +1139,80 @@ fn per_provider_safety_capacity_keeps_commitment_and_terminal_notices_distinct()
     assert_eq!(notice_count(&decision).0, 2);
     let terminal = observe(&mut eng, 4, Some("OB LB"), None);
     assert_eq!(notice_count(&terminal).1, ["pushover", "email"]);
+}
+
+/// Thresholds are configuration. The engine must honor whatever a profile sets.
+#[test]
+fn configured_outage_timing_and_overrides_hold_for_arbitrary_thresholds() {
+    for (notice, prepare, commit) in [(5, 15, 30), (5, 30, 45), (3, 40, 100), (10, 60, 600)] {
+        let mut config = profile();
+        for (name, value) in [
+            ("outage_notice", notice),
+            ("outage_prep", prepare),
+            ("outage_shutdown", commit),
+        ] {
+            config.conditions.insert(
+                name.into(),
+                crate::config::Condition::OutageElapsed { seconds: value },
+            );
+        }
+        config.actions.insert(
+            "prepare".into(),
+            Action::Prepare {
+                hooks: vec![],
+                shutdown_after_secs: Some(commit - prepare),
+            },
+        );
+        config.validate().unwrap();
+
+        // Nothing fires one second early, and each step fires at its boundary.
+        let mut engine = Engine::new(&config, state());
+        observe(&mut engine, 0, Some("OB"), None);
+        observe(&mut engine, notice - 1, Some("OB"), None);
+        assert!(!engine.state.rules["utility_lost"].active);
+        observe(&mut engine, notice, Some("OB"), None);
+        assert!(engine.state.rules["utility_lost"].active);
+        let early = observe(&mut engine, prepare - 1, Some("OB"), None);
+        assert!(!event(&early, "preparation_started"));
+        let started = observe(&mut engine, prepare, Some("OB"), None);
+        assert!(event(&started, "preparation_started"));
+        let early = observe(&mut engine, commit - 1, Some("OB"), None);
+        assert_eq!(shutdown(&early), None);
+        let done = observe(&mut engine, commit, Some("OB"), None);
+        assert_eq!(shutdown(&done), Some(false));
+
+        // Confirmed restoration just before the boundary cancels.
+        let mut engine = Engine::new(&config, state());
+        observe(&mut engine, 0, Some("OB"), None);
+        observe(&mut engine, prepare, Some("OB"), None);
+        observe(&mut engine, commit - 2, Some("OL"), None);
+        let cancelled = observe(&mut engine, commit - 1, Some("OL"), None);
+        assert!(event(&cancelled, "shutdown_cancelled"));
+        let after = observe(&mut engine, commit + 1, Some("OL"), None);
+        assert_eq!(shutdown(&after), None);
+
+        // Low battery overrides every threshold, before and during preparation.
+        for second in [1, prepare + 1] {
+            let mut engine = Engine::new(&config, state());
+            observe(&mut engine, 0, Some("OB"), None);
+            if second > prepare {
+                observe(&mut engine, prepare, Some("OB"), None);
+            }
+            let urgent = observe(&mut engine, second, Some("OB LB"), None);
+            assert_eq!(shutdown(&urgent), Some(true));
+        }
+
+        // Low charge commits on its second sample without waiting for the outage timer.
+        let mut engine = Engine::new(&config, state());
+        observe(&mut engine, 0, Some("OB"), Some("49"));
+        let low = observe(&mut engine, 2, Some("OB"), Some("49"));
+        assert_eq!(shutdown(&low), Some(false));
+
+        // Lost communication on battery commits after its own ten seconds.
+        let mut engine = Engine::new(&config, state());
+        observe(&mut engine, 0, Some("OB"), None);
+        observe(&mut engine, 1, None, None);
+        assert_eq!(shutdown(&observe(&mut engine, 10, None, None)), None);
+        assert_eq!(shutdown(&observe(&mut engine, 11, None, None)), Some(false));
+    }
 }

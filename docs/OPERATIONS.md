@@ -2,7 +2,7 @@
 
 ## Deployment paths
 
-| Item | User manager on Obtuse | System manager |
+| Item | User manager | System manager |
 | --- | --- | --- |
 | Executable and optional tools | `~/.local/libexec/nut-guardian/` | `/usr/local/libexec/nut-guardian/` |
 | Unit | `~/.config/systemd/user/nut-guardian.service` | `/etc/systemd/system/nut-guardian.service` |
@@ -12,17 +12,17 @@
 | Logs | `~/logs/nut_guardian/` | `/var/log/nut-guardian/` |
 
 The user service runs as the owning account and needs a systemd user session.
-Obtuse already has linger enabled, allowing the service to start even when
-the owner is logged out. The system scope uses a dedicated unprivileged system
+Enable linger with `loginctl enable-linger` so it starts at boot and keeps
+running when the owner is logged out. The system scope uses a dedicated unprivileged system
 user. Both have `NoNewPrivileges=yes` and a 20-second systemd watchdog. Check for an existing instance before
 installing with a different scope. The dry-run system-wide install (owner password)
 uses the same repository installer:
 
 ```sh
-./deploy/install.sh --system --profile config/obtuse.toml
+./deploy/install.sh --system --profile /path/to/host-profile.toml
 ```
 
-## Live commands on Obtuse
+## Live commands
 
 ```sh
 app="$HOME/.local/libexec/nut-guardian/nut-guardian"
@@ -59,8 +59,7 @@ printf '%s\n' '{"wall_ms":1,"raw":{"ups.status":"OB LB"},"error":null}' |
 
 ## Notifications
 
-For the active Obtuse setup, credential reuse, event policy and exact test
-commands, see [Obtuse live notifications](OBTUSE-NOTIFICATIONS.md).
+See [Notifications](NOTIFICATIONS.md) for the adapter, credential formats and testing.
 
 The default profiles emit notification events to configured audit outputs.
 To add delivery, define one `notify` action per channel, append either or
@@ -71,41 +70,13 @@ last-dispatch evidence persist for restart deduplication. Delivery is
 best-effort. A provider timeout may occur after delivery, so retries can
 occasionally duplicate an alert.
 
-Example Obtuse email action (create or edit as part of a full TOML file):
-
-```toml
-[actions.email_owner]
-kind = "notify"
-retries = 1
-template = "{host} / {ups} / {rule} / {severity}\n{snapshot}"
-command = { argv = ["/home/obtuse/.local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/home/obtuse/.config/obtuse/env", "--recipient-env", "NOTIFY_GUARDIAN_EMAIL_ADDRESS"], timeout_ms = 10000 }
-```
-
-PythonEmailNotify is optional. Generic profiles may use literal assignments.
-The active Obtuse profile instead sources the shared Bash export file at
-runtime via `--shell-env`. The adapter supports the existing Pushover private
-JSON with `pushover.token` and `pushover.user`, or the documented legacy
-`NOTIFY_PUSHOVER_APP_TOKEN` and `NOTIFY_PUSHOVER_MALACHI_USER_KEY` in a
-private file. Select `pushover` in argv and supply the credential path.
-Credentials stay outside the repo and process arguments carry paths only.
-The adapter requires an owner-readable mode-0600 file. A system service
-account needs its own credentials and optional Python dependency.
-
-After the operator approves a delivery test, run
-`"$app" --config "$cfg" notify-test email_owner` or use the configured Pushover
-action ID. Tests use mocked providers during automated qualification. The
-initial deployment made no outbound deliveries.
-
 ## Storage and lifecycle
 
-Obtuse writes `telemetry.jsonl`, `events.jsonl` and `guardian.log` with journal
-events. Rotation occurs at 2,000,000 bytes or a UTC day boundary. Normal
-telemetry is sampled every 60 seconds and abnormal at 5 seconds. Audit
+With all outputs enabled Guardian writes `telemetry.jsonl`, `events.jsonl` and
+`guardian.log` plus journal events. The profile sets rotation and sampling. Audit
 warnings flush immediately. Buffered data flushes every 15 seconds.
-The external-retention profile delegates deletion. A Retention Engine
-template is in `deploy/retention-job.conf`. Review it with `--show-plan`
-before enabling removal in the owner's canonical retention configuration.
-No other repository or retention schedule was modified for this install.
+With `retention = "external"` another tool must delete old archives. An example job
+is in `deploy/retention-job.conf`.
 
 A repeat installer run is the upgrade mechanism. Build the new release and
 rerun the same install command. The installer stages artifacts, validates
@@ -124,6 +95,36 @@ backups and perform the fixed-path copies with sudo. The uninstaller
 `./deploy/uninstall.sh --user` (or `--system`) releases the service and
 executable. It preserves configuration, credentials, state and logs.
 
+## Upgrading an armed user service
+
+The [user-service shutdown role](USER-SHUTDOWN.md) has root-owned parts that the user
+installer cannot change: `/usr/local/libexec/nut-guardian/nut-guardian` and the four
+`nut-guardian-broker-user*` units. Upgrade them together with the service. Between
+steps 3 and 4 the broker rejects the still-running old process, so Guardian cannot
+shut down the host. Do this only on stable utility power.
+
+1. Build the release, render the units and validate the profile with the new binary.
+2. Back up the root-owned binary and the installed broker units.
+3. Install the new binary and rendered units as root, then run `sudo systemctl daemon-reload`.
+4. Run `./deploy/install.sh --user --mode host_shutdown`, with `--replace-profile --profile FILE`
+   if the profile changes.
+5. Confirm in `status --json` that host shutdown is effective `live`.
+
+To roll back, restore the root-owned binary and units, run `sudo systemctl daemon-reload`,
+then restore the user files from the installer's backup and restart the user service.
+
+### From 0.3.2 to 0.4.0
+
+- The user broker units must name the operator account. The 0.4.0 executable rejects
+  the 0.3.2 units, and the 0.3.2 executable rejects the 0.4.0 units.
+- The notification adapter's default credential names use the prefix `NUT_GUARDIAN`.
+  A profile that reads differently named variables must add `--env-prefix PREFIX`.
+  The 0.3.2 adapter rejects that option, so change the profile in the same installation
+  with `--replace-profile`.
+- Pushover JSON files with a `pushover` object work unchanged.
+- The credential delegation script takes its source files as arguments.
+- State files need no migration.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -138,7 +139,7 @@ executable. It preserves configuration, credentials, state and logs.
 
 ## Controlled reboot qualification, owner approval required
 
-Capture current service and NUT state, verify the active dry-run profile,
+Capture current service and NUT state, verify the active profile,
 private state backup and access to the host console. Schedule a maintenance
 window and obtain explicit owner approval. Check NUT server and driver boot
 enablement, the Guardian user unit's default.target dependency, and user
@@ -160,7 +161,7 @@ installer checks the dedicated identity, root paths, telemetry and recorded
 harmless trial prerequisites before switching artifacts, then verifies
 current host broker availability under the actual service.
 
-See [owner qualification](OWNER-QUALIFICATION.md) for scoped activation,
-exact trial unit commands and rollback. An installer rollback restores
+See [qualification](QUALIFICATION.md) and [user-service shutdown](USER-SHUTDOWN.md)
+for scoped activation, trial commands and rollback. An installer rollback restores
 previous installed assets. Keep its private state and operator config
 snapshots when evaluating a downgrade.

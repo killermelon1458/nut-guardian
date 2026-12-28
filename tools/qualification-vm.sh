@@ -28,7 +28,7 @@ running() {
 guest_ssh() {
     ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=4 \
         -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$work/known-hosts" \
-        -p "$port" -i "$work/guest-key" obtuse@127.0.0.1 "$@"
+        -p "$port" -i "$work/guest-key" fixture@127.0.0.1 "$@"
 }
 
 case "$mode" in
@@ -41,7 +41,7 @@ case "$mode" in
             mkdir "$work/seed"
             {
                 printf '#cloud-config\nhostname: %s\nmanage_etc_hosts: true\nssh_pwauth: false\n' "$name"
-                printf 'users:\n  - name: obtuse\n    sudo: "ALL=(ALL) NOPASSWD:ALL"\n'
+                printf 'users:\n  - name: fixture\n    sudo: "ALL=(ALL) NOPASSWD:ALL"\n'
                 printf '    shell: /bin/bash\n    lock_passwd: true\n    ssh_authorized_keys:\n      - '
                 cat "$work/guest-key.pub"
                 printf 'write_files:\n  - path: /etc/guardian-vm-marker\n    content: %s\n' "$name"
