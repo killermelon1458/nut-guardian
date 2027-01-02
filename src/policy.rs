@@ -175,6 +175,8 @@ pub struct State {
     pub startup_after_commitment: bool,
     #[serde(default)]
     previous_notification_budget: Option<NotificationBudgetHistory>,
+    #[serde(default)]
+    pub protection_incidents: BTreeMap<String, crate::incidents::History>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -294,6 +296,7 @@ impl State {
             startup_notified: false,
             startup_after_commitment: false,
             previous_notification_budget: None,
+            protection_incidents: BTreeMap::new(),
         }
     }
 
@@ -345,6 +348,7 @@ impl State {
             self.authorization_alert_runs.clear();
             self.low_battery_alert_runs.clear();
             self.notifications.clear();
+            self.protection_incidents.clear();
             self.alarm = AlarmState::default();
         } else {
             for rule in self.rules.values_mut() {
@@ -1299,7 +1303,7 @@ impl<'a> Engine<'a> {
                 action: id.clone(),
                 severity: Severity::Critical,
             };
-            let class = if reason == "host_shutdown_unavailable" {
+            let class = if reason.starts_with("host_shutdown_unavailable") {
                 "authorization"
             } else {
                 "capability"

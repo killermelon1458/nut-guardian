@@ -8,7 +8,8 @@ policy. Store credentials separately.
 | Scope | Fields |
 | --- | --- |
 | Top level | `server` numeric socket address including port, `ups`, `host`, `poll_ms`, `timeout_ms`, `retries` (0–2), `mode`, `hook_workers` (1–8, default 2), `exec_min_interval_ms` (100–60,000, default 250) |
-| `shutdown` | `arm`, `hook_priority`, `preparation_secs`, `max_deferral_secs` (≤120 s), `attempts` (1–10), `retry_secs` (1–60), `request_timeout_ms` (100–5,000), optional `unknown_power_shutdown_secs` (5–3,600), `failure_notify` |
+| `shutdown` | `arm`, `hook_priority`, `preparation_secs`, `max_deferral_secs` (≤120 s), `attempts` (1–10), `retry_secs` (1–60), `request_timeout_ms` (100–5,000, default 3,000), `probe_timeout_ms` (`request_timeout_ms`–15,000, default 10,000), optional `unknown_power_shutdown_secs` (5–3,600), `failure_notify` |
+| `protection_alerts` | `confirm_secs`, `restore_secs`, `min_interval_secs`, `reminder_secs`, `recurring_failures`, `recurring_window_secs`. See [protection alerts](#protection-alerts) |
 | `trust` | Per NUT metric `trusted`, `advisory` or `ignored`. Unlisted metrics are advisory |
 | `alarm` | `enabled`, `credentials`, `allow_disable`, `attempts`, `backoff_secs`, `reconcile_secs`, `notify` |
 | `recovery` | `stability_secs`, `interval_secs`, `attempts`, `window_secs`, `observe_secs`, `reset_secs`, `lockout`, `release_secs`, `notify` |
@@ -144,6 +145,38 @@ action IDs to enable critical failure alerts. Without a live channel,
 failures remain visible in status and logs. Invalid profiles fail startup
 visibly. A disabled telemetry path does not fabricate successful samples.
 
+## Protection alerts
+
+Guardian checks every live capability about once a minute, and more often while one
+fails. Status, logs and shutdown retries use each result at once. Notifications go
+through an incident first, so one slow check does not page anyone.
+
+```toml
+[protection_alerts]            # These are the defaults.
+confirm_secs = 60              # 0–600
+restore_secs = 300             # 0–86,400
+min_interval_secs = 3600       # 0–86,400
+reminder_secs = 21600          # 0 (off) or 3,600–604,800
+recurring_failures = 5         # 0 (off)–64
+recurring_window_secs = 3600   # 60–86,400
+```
+
+| Situation | Notification |
+| --- | --- |
+| Failure on utility power | One, after at least two failed checks over `confirm_secs` |
+| Failure on battery, last seen on battery, or during preparation or commitment | Immediate, once per outage, at most every 5 minutes |
+| Incident still open | A reminder every `reminder_secs` |
+| `recurring_failures` short failures within `recurring_window_secs` | One "unreliable" alert |
+| Healthy again for `restore_secs` | One restoration, only if the failure was announced. A recurring incident needs a quiet `recurring_window_secs` |
+| New failure after a closed incident | At most one alert per `min_interval_secs` and capability, except on battery |
+
+`confirm_secs = 0` alerts on the first failed check. Failed, stuck and committed
+shutdowns have their own alerts, which these settings never delay.
+
+`probe_timeout_ms` limits only the periodic check. `request_timeout_ms` still limits
+each real shutdown attempt. The broker keeps working on a request after that limit, so
+a slow host can still shut down while Guardian prepares the next attempt.
+
 ## 0.3.1 alert budgets and persistent emergency retry
 
 Critical notification cooldowns distinguish the action and event rule.
@@ -212,7 +245,7 @@ protection_restored = ["push_protection_restored", "email_protection_restored"]
 ```
 
 Use normal `kind = "notify"` definitions with per-provider arguments
-and a message such as `{host} {rule}: {snapshot}`. Failure notification
+and the template `{summary}`. Failure notification
 IDs remain in `shutdown.failure_notify`. For an existing profile, avoid
 adding duplicate policy-level and lifecycle notices for the same event.
 Startup pages occur once per boot once fresh observations are available

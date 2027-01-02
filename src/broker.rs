@@ -280,34 +280,44 @@ fn process_still_running(pidfd: &OwnedFd) -> bool {
     unsafe { libc::poll(&mut state, 1, 0) == 0 }
 }
 
-fn verify_user_process(credentials: libc::ucred, unit: &str, operator: &str) -> Option<OwnedFd> {
+fn verify_user_process(
+    credentials: libc::ucred,
+    unit: &str,
+    operator: &str,
+) -> Result<OwnedFd, &'static str> {
     if credentials.uid == 0 || operator_uid(operator) != Some(credentials.uid) {
-        return None;
+        return Err("caller is not the operator account");
     }
     // Pin the peer process while checking procfs and the user manager.
     let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, credentials.pid, 0u32) };
     if raw < 0 {
-        return None;
+        return Err("caller already exited");
     }
     let pidfd = unsafe { OwnedFd::from_raw_fd(raw as RawFd) };
     let process = Path::new("/proc").join(credentials.pid.to_string());
-    let cgroup = fs::read_to_string(process.join("cgroup")).ok()?;
+    let cgroup =
+        fs::read_to_string(process.join("cgroup")).map_err(|_| "caller cannot be inspected")?;
     if cgroup.trim_end() != expected_user_cgroup(credentials.uid, unit) {
-        return None;
+        return Err("caller is outside the service unit");
     }
-    let expected = fs::symlink_metadata(INSTALLED_EXECUTABLE).ok()?;
+    let expected = fs::symlink_metadata(INSTALLED_EXECUTABLE)
+        .map_err(|_| "installed executable is missing or unsafe")?;
     if !expected.is_file() || expected.uid() != 0 || expected.mode() & 0o022 != 0 {
-        return None;
+        return Err("installed executable is missing or unsafe");
     }
-    let executable = fs::metadata(process.join("exe")).ok()?;
+    let executable = fs::metadata(process.join("exe")).map_err(|_| "caller cannot be inspected")?;
     if executable.dev() != expected.dev() || executable.ino() != expected.ino() {
-        return None;
+        return Err("caller does not run the installed executable");
     }
-    let main_pid = named_main_pid(unit, Some(operator));
-    if main_pid != Some(credentials.pid) || !process_still_running(&pidfd) {
-        return None;
+    let main_pid =
+        named_main_pid(unit, Some(operator)).ok_or("the user service manager did not answer")?;
+    if main_pid != credentials.pid {
+        return Err("caller is not the main process of the service");
     }
-    Some(pidfd)
+    if !process_still_running(&pidfd) {
+        return Err("caller already exited");
+    }
+    Ok(pidfd)
 }
 
 // systemd Accept=yes passes the accepted stream as standard input. This
@@ -333,11 +343,20 @@ pub fn serve(trial: bool, operator: Option<&str>) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     io.set_write_timeout(Some(Duration::from_secs(1)))
         .map_err(|error| error.to_string())?;
-    let user_process = operator.and_then(|name| verify_user_process(credentials, unit, name));
+    let mut refusal = None;
+    let user_process = operator.and_then(|name| {
+        verify_user_process(credentials, unit, name)
+            .map_err(|reason| refusal = Some(reason))
+            .ok()
+    });
     let authorized = if operator.is_some() {
         user_process.is_some()
     } else {
-        principal_matches(credentials, dedicated_uid(), named_main_pid(unit, None))
+        let matches = principal_matches(credentials, dedicated_uid(), named_main_pid(unit, None));
+        if !matches {
+            refusal = Some("caller is not the main process of the dedicated service");
+        }
+        matches
     };
     let result = if authorized {
         let mut request = [0; 2];
@@ -359,8 +378,23 @@ pub fn serve(trial: bool, operator: Option<&str>) -> Result<(), String> {
     } else {
         false
     };
-    io.write_all(if result { b"Y" } else { b"N" })
-        .map_err(|error| error.to_string())
+    // Answer first. Logging must never delay a shutdown or its receipt.
+    let replied = io.write_all(if result { b"Y" } else { b"N" });
+    // The units send standard error to the journal. The caller sees one byte.
+    if let Some(reason) = refusal {
+        let _ = writeln!(
+            io::stderr(),
+            "nut-guardian: refused PID {} UID {}: {reason}",
+            credentials.pid,
+            credentials.uid
+        );
+    } else if !result {
+        let _ = writeln!(
+            io::stderr(),
+            "nut-guardian: request failed or was malformed"
+        );
+    }
+    replied.map_err(|error| format!("caller left before the answer: {error}"))
 }
 
 #[cfg(test)]

@@ -532,31 +532,71 @@ pub fn run_with_warning(
             state_alert = false;
         }
         health.telemetry(current.power().is_some(), now.boot_ms);
-        for (name, result) in health.changes(now.boot_ms) {
-            if let Some(problem) = result {
+        for check in health.completed(now.boot_ms) {
+            let name = check.name;
+            crate::incidents::observe(
+                &mut engine.state.protection_incidents,
+                name,
+                check.problem.as_deref(),
+                now.boot_ms,
+            );
+            if check.problem.is_none() && check.elapsed_ms > config.shutdown.request_timeout_ms {
+                audit_records.push(json!({"event":"capability_check_slow","capability":name,
+                    "elapsed_ms":check.elapsed_ms,"severity":"warning"}));
+            }
+            if !check.changed {
+                continue;
+            }
+            if let Some(problem) = check.problem {
                 unavailable.insert(name);
-                audit_records.push(json!({"event":"capability_unavailable","capability":name,"detail":problem,"severity":"critical"}));
-                engine.operational_alert(
-                    &format!("{name}_unavailable"),
-                    now.boot_ms,
-                    &mut decision,
-                );
+                audit_records.push(json!({"event":"capability_unavailable","capability":name,
+                    "detail":problem,"elapsed_ms":check.elapsed_ms,"severity":"warning"}));
             } else {
                 audit_records.push(
                     json!({"event":"capability_available","capability":name,"severity":"info"}),
                 );
-                if unavailable.remove(name) {
-                    engine.lifecycle_alert(
-                        "protection_restored",
-                        Some(name),
-                        now.boot_ms,
-                        &mut decision,
-                    );
-                    if name == "host_shutdown" {
-                        engine.request_shutdown_retry("broker authorization restored", false);
-                    }
+                // A waiting shutdown retries at once. Only the notification waits.
+                if unavailable.remove(name) && name == "host_shutdown" {
+                    engine.request_shutdown_retry("broker authorization restored", false);
                 }
             }
+        }
+        let outage = engine.state.last_power == Some(crate::nut::Power::Battery)
+            || engine.state.committed
+            || engine.state.preparation.is_some();
+        let mut protection_notices = BTreeMap::new();
+        for notice in crate::incidents::advance(
+            &mut engine.state.protection_incidents,
+            &config.protection_alerts,
+            now.boot_ms,
+            outage,
+        ) {
+            use crate::incidents::Kind;
+            audit_records.push(
+                json!({"event":"protection_incident","incident_notice":&notice,
+                "severity":if notice.kind == Kind::Restored {"info"} else {"critical"}}),
+            );
+            let name = notice.capability.as_str();
+            match notice.kind {
+                Kind::Restored => engine.lifecycle_alert(
+                    "protection_restored",
+                    Some(name),
+                    now.boot_ms,
+                    &mut decision,
+                ),
+                // A separate rule, so an earlier alert's cooldown cannot hide it.
+                Kind::Outage => engine.operational_alert(
+                    &format!("{name}_unavailable:outage"),
+                    now.boot_ms,
+                    &mut decision,
+                ),
+                _ => engine.operational_alert(
+                    &format!("{name}_unavailable"),
+                    now.boot_ms,
+                    &mut decision,
+                ),
+            }
+            protection_notices.insert(notice.capability.clone(), notice);
         }
         if !engine.state.startup_notified
             && (current.power().is_some()
@@ -619,6 +659,16 @@ pub fn run_with_warning(
             context["protection"] = health.json()["host_shutdown"].clone();
             context["host_recovery"] = json!(config.host_recovery);
             context["previous_boot_evidence"] = json!(engine.state.previous_boot);
+            context["protection_notices"] = json!(protection_notices);
+            // Messages stay short, so the evidence behind them is kept here.
+            if decision
+                .effects
+                .iter()
+                .any(|effect| matches!(effect.kind, EffectKind::Notify))
+            {
+                audit_records.push(json!({"event":"notification_evidence","severity":"info",
+                    "context":&context}));
+            }
             Arc::new(context)
         };
         decision.effects.retain(|effect| {
@@ -822,7 +872,7 @@ fn shutdown_notice(rule: &str) -> bool {
         || rule.starts_with("shutdown_terminal_failure:")
         || rule.starts_with("shutdown_progress_unconfirmed:")
         || rule == "lifecycle:startup_after_commitment"
-        || rule == "host_shutdown_unavailable"
+        || rule.starts_with("host_shutdown_unavailable")
         || rule.starts_with("lifecycle:low_battery:")
 }
 fn notification_record(event: &str, id: &str, pick: &crate::policy::Pick, detail: &str) -> Value {
@@ -1045,7 +1095,8 @@ fn effect_context(config: &Config, state: &State, current: &Sample, now: Clock) 
     json!({"boot_ms":now.boot_ms,"wall_ms":now.wall_ms,"phase":state.phase,
         "flags":reading["flags"],"readings":reading["metrics"],"communication_healthy":reading["communication_healthy"],
         "power":current.power(),"shutdown_deadline_boot_ms":state.preparation.as_ref().and_then(|prep|prep.due_ms),
-        "last_confirmed_power":state.last_power})
+        "last_confirmed_power":state.last_power,
+        "outage_elapsed_ms":state.outage_ms.map(|start| now.boot_ms.saturating_sub(start))})
 }
 
 pub fn snapshot(config: &Config, state: &State, current: &Sample, now: Clock) -> Value {

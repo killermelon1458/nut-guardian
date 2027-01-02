@@ -1216,3 +1216,94 @@ fn configured_outage_timing_and_overrides_hold_for_arbitrary_thresholds() {
         assert_eq!(shutdown(&observe(&mut engine, 11, None, None)), Some(false));
     }
 }
+
+/// A broken broker check may delay a notification. It must never delay the
+/// shutdown, and its recovery must restart a failed shutdown at once.
+#[test]
+fn degraded_protection_does_not_delay_shutdown_or_its_failure_alerts() {
+    let mut config = profile();
+    config.mode = Mode::HostShutdown;
+    config.shutdown.attempts = 2;
+    config.shutdown.emergency_attempts = 2;
+    config.shutdown.failure_notify = vec!["page".into()];
+    config.actions.insert(
+        "page".into(),
+        Action::Notify {
+            command: hook_def(false).command,
+            template: String::new(),
+            retries: 0,
+        },
+    );
+    let run = |broken: bool| {
+        let mut engine = Engine::new(&config, state());
+        let mut shutdowns = Vec::new();
+        let mut pages = Vec::new();
+        for sec in 1..=60 {
+            let status = if sec < 20 { "OL" } else { "OB LB" };
+            let mut decision = observe(&mut engine, sec, Some(status), Some("90"));
+            if broken && sec >= 15 {
+                let incidents = &mut engine.state.protection_incidents;
+                crate::incidents::observe(
+                    incidents,
+                    "host_shutdown",
+                    Some("no answer"),
+                    sec * 1000,
+                );
+            }
+            let outage = engine.state.last_power == Some(crate::nut::Power::Battery);
+            for notice in crate::incidents::advance(
+                &mut engine.state.protection_incidents,
+                &config.protection_alerts,
+                sec * 1000,
+                outage,
+            ) {
+                assert_eq!(notice.kind, crate::incidents::Kind::Outage);
+                let rule = "host_shutdown_unavailable:outage";
+                engine.operational_alert(rule, sec * 1000, &mut decision);
+            }
+            for effect in decision.effects {
+                match effect.kind {
+                    EffectKind::Shutdown { .. } => {
+                        shutdowns.push(sec);
+                        engine.receipt(Receipt {
+                            id: effect.id,
+                            pick: effect.pick,
+                            workload: None,
+                            recovery: false,
+                            outcome: Outcome::Failed,
+                            alarm: false,
+                            detail: "refused".into(),
+                        });
+                    }
+                    EffectKind::Notify => pages.push((sec, effect.pick.rule)),
+                    _ => {}
+                }
+            }
+        }
+        (shutdowns, pages)
+    };
+    let (healthy, _) = run(false);
+    let (degraded, pages) = run(true);
+    assert!(!healthy.is_empty());
+    assert_eq!(healthy, degraded);
+    let first = |prefix: &str| {
+        pages
+            .iter()
+            .find(|(_, rule)| rule.starts_with(prefix))
+            .map(|(sec, _)| *sec)
+            .unwrap()
+    };
+    assert_eq!(first("host_shutdown_unavailable"), 20);
+    assert!(first("shutdown_terminal_failure") <= degraded[0] + 6);
+}
+
+#[test]
+fn a_new_boot_starts_without_old_protection_incidents() {
+    let mut saved = state();
+    crate::incidents::observe(&mut saved.protection_incidents, "email", Some("down"), 5);
+    let mut same = saved.clone();
+    same.restore(saved.boot_id.clone(), 10);
+    assert_eq!(same.protection_incidents.len(), 1);
+    saved.restore("another-boot".into(), 10);
+    assert!(saved.protection_incidents.is_empty());
+}

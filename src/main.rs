@@ -2,7 +2,9 @@ mod broker;
 mod config;
 mod execute;
 mod health;
+mod incidents;
 mod logging;
+mod messages;
 mod notifier;
 mod nut;
 mod policy;
@@ -12,7 +14,7 @@ mod store;
 use serde_json::{json, Value};
 use std::env;
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -26,7 +28,8 @@ fn main() -> std::process::ExitCode {
     match cli() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("nut-guardian: {error}");
+            // A closed standard error must not turn a clean failure into a panic.
+            let _ = writeln!(io::stderr(), "nut-guardian: {error}");
             std::process::ExitCode::FAILURE
         }
     }

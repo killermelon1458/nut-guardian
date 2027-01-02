@@ -38,18 +38,44 @@ The adapter suppresses library output and puts no secret in arguments or logs.
 [actions.push_owner]
 kind = "notify"
 retries = 0
-template = "{host} / {ups} / {rule} ({severity})\n{snapshot}"
+template = "{summary}"
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json", "--priority", "1", "--sound", "siren"], timeout_ms = 12000 }
 
 [actions.email_owner]
 kind = "notify"
 retries = 0
-template = "{host} / {ups} / {rule} ({severity})\n{snapshot}"
+template = "{summary}"
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--shell-env", "/etc/nut-guardian/email.env", "--env-prefix", "SITE", "--recipient-env", "SITE_OPERATOR_EMAIL_ADDRESS"], timeout_ms = 12000 }
 ```
 
 Attach action IDs to rules, `shutdown.failure_notify`, `recovery.notify` or
 `[lifecycle_notifications]`, then set the channel to `live` under `[capabilities]`.
+
+## Message text
+
+Guardian writes a short title and message. The title names the host and the event, for
+example "site: shutdown protection unavailable".
+
+| Placeholder | Content |
+| --- | --- |
+| `{summary}` | What happened, then one line with power state, charge, load and runtime |
+| `{snapshot}` | Same as `{summary}`. It was raw JSON before 0.4.1 |
+| `{host}`, `{ups}`, `{rule}`, `{action}`, `{severity}` | Plain values |
+
+An empty template means `{summary}`. For a policy rule, the first line of a longer
+message becomes its title:
+
+```toml
+template = "Utility power lost.\n{summary}"
+```
+
+The data behind each message, including readings and earlier boot evidence, is in the
+`notification_evidence` record of the local event log. Adapters still receive it as
+`snapshot` in the JSON payload, next to `title` and `message`. The packaged adapter
+sends only the title and message.
+
+Repeated protection failures are grouped. See
+[protection alerts](CONFIGURATION.md#protection-alerts).
 
 ## Pushover delivery
 

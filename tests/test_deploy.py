@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import socket
 import socketserver
 import sys
@@ -237,6 +238,57 @@ class Integration(unittest.TestCase):
         self.assertEqual(status["capabilities"]["notifications"]["effective"],"live")
         self.assertFalse(self.server.invalid_commands)
 
+    def degraded_daemon(self, confirm_secs):
+        """Live host shutdown is requested, but no broker exists. Returns the received messages."""
+        received = self.directory / "received"
+        received.mkdir()
+        script = self.directory / "receive.sh"
+        script.write_text(f'#!/bin/sh\ncat > "$(mktemp {received}/XXXXXX)"\n')
+        script.chmod(0o700)
+        self.profile.write_text(self.profile.read_text().replace("arm = false",
+            'arm = true\nfailure_notify = ["mock_notice"]') +
+            f'\n[protection_alerts]\nconfirm_secs = {confirm_secs}\n' +
+            '\n[capabilities]\nhost_shutdown = "live"\nnotifications = "live"\n' +
+            '\n[actions.mock_notice]\nkind = "notify"\nretries = 0\ntemplate = "{snapshot}"\n' +
+            f'command = {{argv = ["{script}"], timeout_ms = 500}}\n')
+        shim = self.directory / "broker.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", shim, ROOT / "tests/broker_isolation.c", "-ldl"], check=True)
+        self.start_daemon(dict(os.environ, LD_PRELOAD=str(shim)))
+        self.wait_status(lambda state: state["protection"]["host_shutdown_unavailable"]
+                         and state["capabilities"]["notifications"]["effective"] == "live")
+
+        def messages():
+            files = [path for path in received.iterdir() if path.stat().st_size]
+            return [json.loads(path.read_text()) for path in files]
+        return messages
+
+    def test_protection_failure_waits_on_utility_power_and_escalates_on_battery(self):
+        messages = self.degraded_daemon(60)
+        time.sleep(4)  # Several failed checks.
+        self.assertEqual(messages(), [])
+        self.server.power = "OB"
+        for _ in range(60):
+            if messages():
+                break
+            time.sleep(0.05)
+        rules = [item["event"]["rule"] for item in messages()]
+        self.assertEqual(rules, ["host_shutdown_unavailable:outage"])
+        message = messages()[0]
+        self.assertIn("shutdown protection UNAVAILABLE during outage", message["title"])
+        self.assertIn("On battery", message["message"])
+        self.assertLess(len(message["message"]), 320)
+        self.assertNotIn("{", message["title"] + message["message"])
+        # The evidence removed from the message is in the local log.
+        records = [json.loads(line) for line in (self.directory / "logs/events.jsonl").read_text().splitlines()]
+        evidence = [r["context"] for r in records if r["event"] == "notification_evidence"]
+        self.assertTrue(any("previous_boot_evidence" in item and "readings" in item for item in evidence))
+        self.assertFalse(self.server.invalid_commands)
+
+    def test_sustained_protection_failure_sends_one_notification(self):
+        messages = self.degraded_daemon(1)
+        time.sleep(7)  # Failed checks continue at one, two and four second intervals.
+        self.assertEqual([item["event"]["rule"] for item in messages()], ["host_shutdown_unavailable"])
+
     def test_external_nut_fsd_is_reported_without_a_control_command(self):
         self.profile.write_text(self.profile.read_text() +
                                 '\n[capabilities]\nhost_shutdown="disabled"\n')
@@ -436,7 +488,7 @@ class Adapters(unittest.TestCase):
             self.assertEqual(fields["priority"], ["1" if "sound" in fields else "0"])
             self.assertEqual(action["retries"], 0)
         failure = actions["pushover_protection_failure"]
-        for rule in ("email_unavailable", "pushover_unavailable", "notifications_unavailable"):
+        for rule in ("email_unavailable", "pushover_unavailable:outage", "notifications_unavailable"):
             self.assertEqual(send(failure, rule)["sound"], ["warning"])
         for rule in ("safety_state_uncertain", "shutdown_terminal_failure:low_battery:series-1",
                      "shutdown_progress_unconfirmed:low_battery:series-1"):
@@ -469,6 +521,26 @@ class Adapters(unittest.TestCase):
                 result = subprocess.run([render, rejected, Path(name) / "out"], capture_output=True)
                 self.assertNotEqual(result.returncode, 0, rejected)
                 self.assertFalse((Path(name) / "out").exists())
+
+    def test_broker_units_log_to_the_journal_and_outlive_a_slow_start(self):
+        config = (ROOT / "src/config.rs").read_text()
+        probe = int(re.search(r"probe_timeout_ms: ([\d_]+),", config)[1].replace("_", "")) / 1000
+        units = list((ROOT / "deploy/broker").glob("*@.service"))
+        self.assertEqual(len(units), 4)
+        for unit in units:
+            text = unit.read_text()
+            # Standard input is the caller's socket, which the other streams would inherit.
+            self.assertIn("StandardInput=socket\nStandardOutput=journal\nStandardError=journal\n", text)
+            runtime = int(text.split("RuntimeMaxSec=")[1].split("s")[0])
+            self.assertGreaterEqual(runtime, 2 * probe)
+
+    def test_adapter_prefers_the_readable_title(self):
+        spec = importlib.util.spec_from_file_location("notify", ROOT / "tools/notify.py")
+        adapter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adapter)
+        payload = {"host": "site", "event": {"rule": "some_rule", "severity": "info"}, "message": "text"}
+        self.assertEqual(adapter.message(payload)[0], "NUT Guardian site some_rule")
+        self.assertEqual(adapter.message(dict(payload, title="site: Readable"))[0], "site: Readable")
 
     def test_qualification_profiles_render_and_validate(self):
         with tempfile.TemporaryDirectory() as name:

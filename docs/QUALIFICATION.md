@@ -112,6 +112,9 @@ tar -c target/release/nut-guardian |
   tools/qualification-vm.sh ssh "$work" 'tar -x -C guardian-qual'
 # User-service role. For the system role use qualification-vm-provision-032.sh in a fresh guest.
 tools/qualification-vm.sh ssh "$work" 'cd guardian-qual && ./tools/qualification-vm-user-arm.sh'
+# After arming with the live broker: a broker that needs six seconds must cause no
+# alert and must still shut the guest down. Remove its slow.conf drop-in afterwards.
+tools/qualification-vm.sh ssh "$work" 'cd guardian-qual && ./tools/qualification-vm-slow-broker.sh 6'
 tools/qualification-vm.sh stop "$work"
 tools/qualification-vm.sh cleanup "$work"
 ```

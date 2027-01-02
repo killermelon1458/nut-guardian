@@ -189,82 +189,82 @@ actions = ["enable_critical"]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "Guardian monitoring started on {host}: {snapshot}"
+template = "{summary}"
 
 [actions.email_startup]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "Guardian monitoring started on {host}: {snapshot}"
+template = "{summary}"
 
 [actions.push_low_battery]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "UPS reports low battery; services on {host} may stop when battery output ends: {snapshot}"
+template = "UPS reports low battery.\nServices may stop when battery output ends.\n{summary}"
 
 [actions.email_low_battery]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "UPS reports low battery; services on {host} may stop when battery output ends: {snapshot}"
+template = "UPS reports low battery.\nServices may stop when battery output ends.\n{summary}"
 
 [actions.push_battery_warning]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "On battery, charge is below 50% on {host}: {snapshot}"
+template = "On battery, charge is below 50%.\n{summary}"
 
 [actions.email_battery_warning]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "On battery, charge is below 50% on {host}: {snapshot}"
+template = "On battery, charge is below 50%.\n{summary}"
 
 [actions.push_loss]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "Utility power lost on {host}: {snapshot}"
+template = "Utility power lost.\n{summary}"
 
 [actions.email_loss]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "Utility power lost on {host}: {snapshot}"
+template = "Utility power lost.\n{summary}"
 
 [actions.push_restored]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "Utility power restored on {host}: {snapshot}"
+template = "Utility power restored.\n{summary}"
 
 [actions.email_restored]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "Utility power restored on {host}: {snapshot}"
+template = "Utility power restored.\n{summary}"
 
 [actions.push_communications]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "UPS telemetry unavailable for 60 seconds on {host}: {snapshot}"
+template = "UPS telemetry unavailable for 60 seconds.\n{summary}"
 
 [actions.email_communications]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "UPS telemetry unavailable for 60 seconds on {host}: {snapshot}"
+template = "UPS telemetry unavailable for 60 seconds.\n{summary}"
 
 [actions.push_communications_restored]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "pushover", "--credentials", "/etc/nut-guardian/pushover.json"], timeout_ms = 10000 }
-template = "UPS telemetry recovered on {host}: {snapshot}"
+template = "UPS telemetry recovered.\n{summary}"
 
 [actions.email_communications_restored]
 kind = "notify"
 retries = 0
 command = { argv = ["/usr/local/libexec/nut-guardian/notify.py", "email", "--credentials", "/etc/nut-guardian/email.json"], timeout_ms = 10000 }
-template = "UPS telemetry recovered on {host}: {snapshot}"
+template = "UPS telemetry recovered.\n{summary}"

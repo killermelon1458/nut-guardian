@@ -125,12 +125,25 @@ then restore the user files from the installer's backup and restart the user ser
 - The credential delegation script takes its source files as arguments.
 - State files need no migration.
 
+### From 0.4.0 to 0.4.1
+
+- Replace all four broker units with the executable. They now log to the journal and
+  let a slow broker finish. Updating only the executable keeps the old 4-second limit.
+- Existing profiles work unchanged. `{snapshot}` now produces a short summary. For the
+  clearest messages, change templates to `{summary}` as in
+  [notifications](NOTIFICATIONS.md#message-text).
+- Protection alerts wait for confirmation on utility power. Review
+  [`[protection_alerts]`](CONFIGURATION.md#protection-alerts). A 0.4.0 executable
+  rejects a profile that has this section.
+- State files need no migration in either direction.
+
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
 | No connection | Check `systemctl status nut-server nut-driver@NAME` and `upsc NAME@127.0.0.1` |
 | NUT responds but data is invalid | Check missing or conflicting `ups.status`, and the NUT driver journal for USB disconnects |
+| Shutdown protection unavailable | `journalctl -u 'nut-guardian-broker*'` names the reason for each refusal. A `capability_check_slow` event means the host was too busy to start the broker promptly |
 | Profile rejects startup | Verify the absolute paths and run `validate --initial` and inspect the reported TOML line or policy error |
 | Text/event files missing | Check log settings, directory owner, free space and journal error reports |
 | Recovery inhibited | Check phase, workload ownership, stability requirements, attempts, lockout and state persistence |

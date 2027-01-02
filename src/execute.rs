@@ -1014,38 +1014,16 @@ pub fn notification(config: &Config, job: &Job) -> (Outcome, &'static str) {
     };
     let pick = &job.effect.pick;
     let mut payload = context(config, job, &job.effect.id, None);
-    let serialized = serde_json::to_string(&*job.context).unwrap_or_default();
-    let severity = match pick.severity {
-        Severity::Critical => "critical",
-        Severity::Warning => "warning",
-        Severity::Info => "info",
-        Severity::Debug => "debug",
-    };
-    let default = "{host} UPS {ups}: {rule}, {action} ({severity})\n{snapshot}";
-    let message = if template.is_empty() {
-        default
-    } else {
-        template
-    }
-    .replace("{host}", &config.host)
-    .replace("{ups}", &config.ups)
-    .replace("{rule}", &pick.rule)
-    .replace("{action}", &pick.action)
-    .replace("{severity}", severity)
-    .replace("{snapshot}", &serialized);
-    let label = if pick.rule.starts_with("lifecycle:shutdown_committed:") {
-        Some(if config.shutdown_mode() == Mode::DryRun {
-            "Simulated shutdown committed. No host shutdown was requested."
-        } else {
-            "Graceful shutdown committed. Request acceptance and completion are not yet confirmed."
-        })
-    } else if pick.rule == "lifecycle:startup_after_commitment" {
-        Some("Guardian started after a recorded commitment. The cause of the shutdown and unattended recovery are unconfirmed.")
-    } else {
-        None
-    };
-    let message = label.map_or(message.clone(), |label| format!("{label}\n{message}"));
-    payload["message"] = json!(message.chars().take(8000).collect::<String>());
+    let message = crate::messages::render(
+        template,
+        &config.host,
+        &config.ups,
+        pick,
+        &job.context,
+        config.shutdown_mode() == Mode::DryRun,
+    );
+    payload["title"] = json!(message.title);
+    payload["message"] = json!(message.body);
     for attempt in 0..=*retries {
         let result = if config.effective_profile().host_shutdown == Execution::Live
             && crate::broker::dedicated_uid() == Some(geteuid().as_raw())

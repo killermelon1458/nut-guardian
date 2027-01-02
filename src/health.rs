@@ -54,7 +54,15 @@ impl Check {
     }
 }
 
-type Results = Vec<(&'static str, Result<(), String>)>;
+type Results = Vec<(&'static str, Result<(), String>, u64)>;
+
+/// One completed check. `changed` marks a new status or a new failure reason.
+pub struct Checked {
+    pub name: &'static str,
+    pub problem: Option<String>,
+    pub changed: bool,
+    pub elapsed_ms: u64,
+}
 
 pub struct Health {
     entries: BTreeMap<&'static str, Check>,
@@ -109,18 +117,23 @@ impl Health {
                 loop {
                     let mut results = vec![];
                     if wanted.host_shutdown == Execution::Live {
+                        let started = std::time::Instant::now();
                         results.push((
                             "host_shutdown",
                             broker::request(
                                 broker::Operation::Probe,
-                                config.shutdown.request_timeout_ms,
+                                // A loaded host can need seconds to start the broker.
+                                // The broker outlives the request deadline, so a slow
+                                // answer still proves that a shutdown would be carried out.
+                                config.shutdown.probe_timeout_ms,
                                 false,
                             )
                             .map_err(|(error, _)| error.to_owned()),
+                            started.elapsed().as_millis() as u64,
                         ));
                     }
                     if wanted.beeper == Execution::Live {
-                        results.push(("beeper", execute::beeper_preflight(&config)));
+                        results.push(("beeper", execute::beeper_preflight(&config), 0));
                     }
                     for (name, mode) in [
                         ("mitigation", wanted.mitigation),
@@ -135,11 +148,12 @@ impl Health {
                                     .ok_or_else(|| {
                                         "systemd user cgroup prerequisites absent".into()
                                     }),
+                                0,
                             ));
                         }
                     }
                     if wanted.exec == Execution::Live {
-                        results.push(("exec", Ok(())));
+                        results.push(("exec", Ok(()), 0));
                     }
                     for (channel, mode) in [
                         (NotificationChannel::Generic, wanted.notifications),
@@ -155,10 +169,10 @@ impl Health {
                             } else {
                                 Ok(())
                             };
-                            results.push((channel.name(), result));
+                            results.push((channel.name(), result, 0));
                         }
                     }
-                    let failed = results.iter().any(|(_, result)| result.is_err());
+                    let failed = results.iter().any(|(_, result, _)| result.is_err());
                     if send.send(results).is_err() {
                         return;
                     }
@@ -181,19 +195,23 @@ impl Health {
         );
     }
 
-    pub fn changes(&mut self, now: u64) -> Vec<(&'static str, Option<String>)> {
-        let mut changes = vec![];
+    pub fn completed(&mut self, now: u64) -> Vec<Checked> {
+        let mut completed = vec![];
         if let Some(updates) = &self.updates {
             while let Ok(update) = updates.try_recv() {
-                for (name, result) in update {
+                for (name, result, elapsed_ms) in update {
                     let entry = self.entries.get_mut(name).unwrap();
-                    if entry.update(result, now) {
-                        changes.push((name, entry.failed_prerequisite.clone()));
-                    }
+                    let changed = entry.update(result, now);
+                    completed.push(Checked {
+                        name,
+                        problem: entry.failed_prerequisite.clone(),
+                        changed,
+                        elapsed_ms,
+                    });
                 }
             }
         }
-        changes
+        completed
     }
 
     pub fn is_available(&self, name: &str) -> bool {

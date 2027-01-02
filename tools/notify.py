@@ -114,9 +114,9 @@ def source_email_environment(path, simulated_decision, recipient_env, prefix, pr
 
 def message(payload):
     event = payload["event"]
-    title = f'NUT Guardian {payload["host"]} {event["rule"]}'
+    title = payload.get("title") or f'NUT Guardian {payload["host"]} {event["rule"]}'
     body = payload["message"]
-    if not isinstance(body, str):
+    if not isinstance(body, str) or not isinstance(title, str):
         raise ValueError("invalid message")
     return title, body, event["severity"]
 
@@ -143,7 +143,7 @@ def deliver(channel, values, payload, recipient_env=None, *, priority=None, soun
         priority = 1 if severity == "critical" else 0
     if priority not in (0, 1):
         raise ValueError("unsupported Pushover priority")
-    if provider_failure_sound and payload["event"]["rule"] in (
+    if provider_failure_sound and payload["event"]["rule"].split(":")[0] in (
             "pushover_unavailable", "email_unavailable", "notifications_unavailable"):
         sound = provider_failure_sound
     fields = {"token": values[PUSH_KEYS[0]], "user": values[PUSH_KEYS[1]],

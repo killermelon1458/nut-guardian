@@ -264,6 +264,7 @@ pub struct Shutdown {
     pub attempts: u8,
     pub retry_secs: u64,
     pub request_timeout_ms: u64,
+    pub probe_timeout_ms: u64,
     pub unknown_power_shutdown_secs: Option<u64>,
     pub failure_notify: Vec<String>,
     pub escalation_series: u8,
@@ -287,6 +288,7 @@ impl Default for Shutdown {
             attempts: 5,
             retry_secs: 3,
             request_timeout_ms: 3000,
+            probe_timeout_ms: 10_000,
             unknown_power_shutdown_secs: None,
             failure_notify: vec![],
             escalation_series: 3,
@@ -298,6 +300,30 @@ impl Default for Shutdown {
             emergency_cooldown_secs: 10,
             emergency_max_backoff_secs: 30,
             retry_on_authorization_recovery: true,
+        }
+    }
+}
+
+/// When a failed protection check becomes a notification.
+#[derive(Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProtectionAlerts {
+    pub confirm_secs: u64,
+    pub restore_secs: u64,
+    pub min_interval_secs: u64,
+    pub reminder_secs: u64,
+    pub recurring_failures: usize,
+    pub recurring_window_secs: u64,
+}
+impl Default for ProtectionAlerts {
+    fn default() -> Self {
+        Self {
+            confirm_secs: 60,
+            restore_secs: 300,
+            min_interval_secs: 3600,
+            reminder_secs: 21_600,
+            recurring_failures: 5,
+            recurring_window_secs: 3600,
         }
     }
 }
@@ -520,6 +546,8 @@ pub struct Config {
     pub action_budget: ActionBudget,
     #[serde(default)]
     pub shutdown: Shutdown,
+    #[serde(default)]
+    pub protection_alerts: ProtectionAlerts,
     #[serde(default)]
     pub alarm: Alarm,
     #[serde(default)]
@@ -766,6 +794,8 @@ impl Config {
             || !(1..=10).contains(&self.shutdown.attempts)
             || !(1..=60).contains(&self.shutdown.retry_secs)
             || !(100..=5000).contains(&self.shutdown.request_timeout_ms)
+            || !(self.shutdown.request_timeout_ms..=15_000)
+                .contains(&self.shutdown.probe_timeout_ms)
             || self
                 .shutdown
                 .unknown_power_shutdown_secs
@@ -777,6 +807,16 @@ impl Config {
                 .any(|id| !matches!(self.actions.get(id), Some(Action::Notify { .. })))
         {
             return Err("invalid hook concurrency, shutdown retries, uncertainty policy or failure notification".into());
+        }
+        let alerts = &self.protection_alerts;
+        if alerts.confirm_secs > 600
+            || alerts.restore_secs > 86_400
+            || alerts.min_interval_secs > 86_400
+            || (alerts.reminder_secs != 0 && !(3600..=604_800).contains(&alerts.reminder_secs))
+            || alerts.recurring_failures > 64
+            || !(60..=86_400).contains(&alerts.recurring_window_secs)
+        {
+            return Err("invalid protection alert timing".into());
         }
         for event in [
             "guardian_startup",
