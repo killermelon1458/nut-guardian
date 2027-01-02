@@ -45,7 +45,11 @@ class Handler(StreamRequestHandler):
             except FileNotFoundError:
                 status = "OL"
             assert status in ("OL", "OL OVER", "OL RB", "OB", "OB LB")
-            self.wfile.write(f'BEGIN LIST VAR testups\nVAR testups ups.status "{status}"\nVAR testups battery.charge "90"\nEND LIST VAR testups\n'.encode())
+            try:
+                charge = str(int(Path("/run/nut-guardian-vm-charge").read_text()))
+            except FileNotFoundError:
+                charge = "90"
+            self.wfile.write(f'BEGIN LIST VAR testups\nVAR testups ups.status "{status}"\nVAR testups battery.charge "{charge}"\nEND LIST VAR testups\n'.encode())
 
 def private_service_fixture():
     with socket() as peer:
